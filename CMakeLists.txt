@@ -15,7 +15,7 @@ find_package(pybind11 CONFIG REQUIRED)
 
 # C++ core library (not installed; linked into the Python extension).
 # Stage 3+ appends its sources here:
-#   src/cpp/StreamXLayers.cpp     (DONE: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten)
+#   src/cpp/StreamXLayers.cpp     (DONE: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten — float64)
 #   src/cpp/StreamingOptimizer.cpp
 #   src/cpp/SparseInit.cpp
 #   src/cpp/ObsRewardTransforms.cpp

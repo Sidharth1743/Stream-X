@@ -1,13 +1,19 @@
 """Stage 3 parity tests: streamx C++ layers vs PyTorch autograd (streaming-drl reference).
 
+Precision: float64 ONLY (project decision — the core runs in double). The
+torch reference below also runs float64, so correct implementations must
+match to machine precision (~1e-15); any real formula mistake would blow past
+these gates. The classic-control/MinAtar reference scripts use torch.float32
+but are algorithmically identical.
+
 Every layer is checked against the exact torch module used by the reference
-scripts, with identical weights, inputs, and grad_outputs, in float32 AND
-float64. The three composite towers are the exact networks from the reference:
+scripts, with identical weights, inputs, and grad_outputs. The three composite
+towers are the exact networks from the reference:
 
   dense  (stream_q.py StreamQ.q):   Linear -> LN -> LReLU -> Linear -> LN -> LReLU -> Linear
   minatar(stream_q_minatar.py):     Conv2d(4,16,3,1) -> Flatten -> LN -> LReLU
                                     -> Linear(1024,H) -> LN -> LReLU -> Linear(H,out)
-  atari  (stream_q_atari.py, f64):  Conv2d(4,32,8,5) -> LN -> LReLU
+  atari  (stream_q_atari.py):       Conv2d(4,32,8,5) -> LN -> LReLU
                                     -> Conv2d(32,64,4,3) -> LN -> LReLU
                                     -> Conv2d(64,64,3,2) -> LN -> LReLU
                                     -> Flatten -> Linear(256,H) -> LN -> LReLU -> Linear(H,out)
@@ -39,13 +45,6 @@ def torch_mod():
     return _TORCH
 
 
-def t_dtype(dt):
-    """Map the numpy dtype to the matching torch dtype."""
-    import torch
-
-    return torch.float32 if dt == np.float32 else torch.float64
-
-
 def import_streamx(streamx_site):
     if streamx_site:
         sys.path.insert(0, streamx_site)
@@ -64,9 +63,9 @@ def compare(name, got, want, rtol, atol):
     return ok
 
 
-def make_tensor(cx, values, shape):
-    values = np.asarray(values)
-    return cx["Tensor"](values.reshape(-1).tolist(), list(shape))
+def make_tensor(values, shape):
+    values = np.asarray(values, dtype=np.float64)
+    return SX_TENSOR(values.reshape(-1).tolist(), list(shape))
 
 
 def check_io(layer, tx, ty, rtol, atol, results):
@@ -99,23 +98,23 @@ def compare_params(cxx_params, tnet, rtol, atol, results):
             tidx += 1
 
 
-def test_linear(cx, dt, rtol, atol):
+def test_linear(rtol, atol):
     torch = torch_mod()
-    print(f"Linear test ({dt})")
+    print("Linear test")
     rng = np.random.default_rng(0)
     n_in, n_out = 7, 11
-    w = (0.5 * rng.standard_normal((n_out, n_in))).astype(dt)
-    b = (0.1 * rng.standard_normal(n_out)).astype(dt)
-    x = rng.standard_normal(n_in).astype(dt)
-    g = rng.standard_normal(n_out).astype(dt)
+    w = 0.5 * rng.standard_normal((n_out, n_in))
+    b = 0.1 * rng.standard_normal(n_out)
+    x = rng.standard_normal(n_in)
+    g = rng.standard_normal(n_out)
 
-    layer = cx["Linear"](n_in, n_out)
+    layer = SX_LINEAR(n_in, n_out)
     layer.set_weight(w.reshape(-1).tolist())
     layer.set_bias(b.tolist())
-    layer.forward(make_tensor(cx, x, [n_in]))
-    layer.backward(make_tensor(cx, g, [n_out]))
+    layer.forward(make_tensor(x, [n_in]))
+    layer.backward(make_tensor(g, [n_out]))
 
-    tlayer = torch.nn.Linear(n_in, n_out, dtype=t_dtype(dt))
+    tlayer = torch.nn.Linear(n_in, n_out, dtype=torch.float64)
     with torch.no_grad():
         tlayer.weight.copy_(torch.from_numpy(w))
         tlayer.bias.copy_(torch.from_numpy(b))
@@ -130,24 +129,24 @@ def test_linear(cx, dt, rtol, atol):
     return all(results)
 
 
-def test_conv2d(cx, dt, rtol, atol, in_c, out_c, k, s, in_h, in_w, seed):
+def test_conv2d(rtol, atol, in_c, out_c, k, s, in_h, in_w, seed):
     torch = torch_mod()
-    print(f"Conv2d test ({dt}) C {in_c}->{out_c} k={k} s={s} on ({in_c},{in_h},{in_w})")
+    print(f"Conv2d test C {in_c}->{out_c} k={k} s={s} on ({in_c},{in_h},{in_w})")
     rng = np.random.default_rng(seed)
-    w = (0.2 * rng.standard_normal((out_c, in_c, k, k))).astype(dt)
-    b = (0.1 * rng.standard_normal(out_c)).astype(dt)
-    x = rng.standard_normal((in_c, in_h, in_w)).astype(dt)
+    w = 0.2 * rng.standard_normal((out_c, in_c, k, k))
+    b = 0.1 * rng.standard_normal(out_c)
+    x = rng.standard_normal((in_c, in_h, in_w))
     out_h = (in_h - k) // s + 1
     out_w = (in_w - k) // s + 1
-    g = rng.standard_normal((out_c, out_h, out_w)).astype(dt)
+    g = rng.standard_normal((out_c, out_h, out_w))
 
-    layer = cx["Conv2d"](in_c, out_c, k, s)
+    layer = SX_CONV2D(in_c, out_c, k, s)
     layer.set_weight(w.reshape(-1).tolist())
     layer.set_bias(b.tolist())
-    layer.forward(make_tensor(cx, x, [in_c, in_h, in_w]))
-    layer.backward(make_tensor(cx, g, [out_c, out_h, out_w]))
+    layer.forward(make_tensor(x, [in_c, in_h, in_w]))
+    layer.backward(make_tensor(g, [out_c, out_h, out_w]))
 
-    tlayer = torch.nn.Conv2d(in_c, out_c, k, stride=s, dtype=t_dtype(dt))
+    tlayer = torch.nn.Conv2d(in_c, out_c, k, stride=s, dtype=torch.float64)
     with torch.no_grad():
         tlayer.weight.copy_(torch.from_numpy(w))
         tlayer.bias.copy_(torch.from_numpy(b))
@@ -162,18 +161,18 @@ def test_conv2d(cx, dt, rtol, atol, in_c, out_c, k, s, in_h, in_w, seed):
     return all(results)
 
 
-def test_layernorm(cx, dt, rtol, atol, shape, seed):
+def test_layernorm(rtol, atol, shape, seed):
     torch = torch_mod()
-    print(f"LayerNorm test ({dt}) shape={shape}")
+    print(f"LayerNorm test shape={shape}")
     rng = np.random.default_rng(seed)
-    x = rng.standard_normal(shape).astype(dt)
-    g = rng.standard_normal(shape).astype(dt)
+    x = rng.standard_normal(shape)
+    g = rng.standard_normal(shape)
 
-    layer = cx["LayerNorm"]()
-    layer.forward(make_tensor(cx, x, shape))
-    layer.backward(make_tensor(cx, g, shape))
+    layer = SX_LAYERNORM()
+    layer.forward(make_tensor(x, shape))
+    layer.backward(make_tensor(g, shape))
 
-    tlayer = torch.nn.LayerNorm(list(shape), elementwise_affine=False, dtype=t_dtype(dt))
+    tlayer = torch.nn.LayerNorm(list(shape), elementwise_affine=False, dtype=torch.float64)
     tx = torch.tensor(x, requires_grad=True)
     ty = tlayer(tx)
     ty.backward(torch.tensor(g))
@@ -183,11 +182,11 @@ def test_layernorm(cx, dt, rtol, atol, shape, seed):
     return all(results)
 
 
-def run_activation(cx, dt, rtol, atol, ctor, tfunc, x, g):
+def run_activation(rtol, atol, ctor, tfunc, x, g):
     torch = torch_mod()
     layer = ctor()
-    layer.forward(make_tensor(cx, x, [len(x)]))
-    layer.backward(make_tensor(cx, g, [len(g)]))
+    layer.forward(make_tensor(x, [len(x)]))
+    layer.backward(make_tensor(g, [len(g)]))
     tx = torch.tensor(x, requires_grad=True)
     ty = tfunc(tx)
     ty.backward(torch.tensor(g))
@@ -196,31 +195,31 @@ def run_activation(cx, dt, rtol, atol, ctor, tfunc, x, g):
     return all(results)
 
 
-def test_activations(cx, dt, rtol, atol):
+def test_activations(rtol, atol):
     import torch.nn.functional as F
 
     torch = torch_mod()
-    print(f"Activation tests ({dt})")
+    print("Activation tests")
     rng = np.random.default_rng(3)
-    x = (40 * rng.uniform(-1.0, 1.0, size=257)).astype(dt)  # includes the softplus threshold branch
-    g = rng.standard_normal(257).astype(dt)
-    ok_leaky = run_activation(cx, dt, rtol, atol, cx["LeakyReLU"], F.leaky_relu, x, g)
-    ok_soft = run_activation(cx, dt, rtol, atol, cx["Softplus"], F.softplus, x, g)
-    ok_tanh = run_activation(cx, dt, rtol, atol, cx["Tanh"], torch.tanh, x, g)
+    x = 40 * rng.uniform(-1.0, 1.0, size=257)  # includes the softplus threshold branch
+    g = rng.standard_normal(257)
+    ok_leaky = run_activation(rtol, atol, SX_LEAKYRELU, F.leaky_relu, x, g)
+    ok_soft = run_activation(rtol, atol, SX_SOFTPLUS, F.softplus, x, g)
+    ok_tanh = run_activation(rtol, atol, SX_TANH, torch.tanh, x, g)
     return ok_leaky and ok_soft and ok_tanh
 
 
-def test_flatten(cx, dt, rtol, atol):
+def test_flatten(rtol, atol):
     torch = torch_mod()
-    print(f"Flatten test ({dt})")
+    print("Flatten test")
     rng = np.random.default_rng(4)
     shape = (16, 8, 8)
-    x = rng.standard_normal(shape).astype(dt)
-    g = rng.standard_normal((int(np.prod(shape)),)).astype(dt)
+    x = rng.standard_normal(shape)
+    g = rng.standard_normal(int(np.prod(shape)))
 
-    layer = cx["Flatten"]()
-    layer.forward(make_tensor(cx, x, shape))
-    layer.backward(make_tensor(cx, g, [int(np.prod(shape))]))
+    layer = SX_FLATTEN()
+    layer.forward(make_tensor(x, shape))
+    layer.backward(make_tensor(g, [int(np.prod(shape))]))
 
     tflat = torch.nn.Flatten(start_dim=0)
     tx = torch.tensor(x, requires_grad=True)
@@ -232,43 +231,42 @@ def test_flatten(cx, dt, rtol, atol):
     return all(results)
 
 
-def test_tower_dense(cx, dt, rtol, atol):
+def test_tower_dense(rtol, atol):
     """Exact stream_q.py StreamQ.q tower (dense, classic control)."""
     torch = torch_mod()
-    print(f"Tower dense test ({dt}) [StreamQ dense, stream_q.py]")
+    print("Tower dense test [StreamQ dense, stream_q.py]")
     rng = np.random.default_rng(10)
     n_obs, hidden, n_actions = 4, 128, 3
-    x = rng.standard_normal(n_obs).astype(dt)
-    g = rng.standard_normal(n_actions).astype(dt)
+    x = rng.standard_normal(n_obs)
+    g = rng.standard_normal(n_actions)
 
     tnet = torch.nn.Sequential(
-        torch.nn.Linear(n_obs, hidden, dtype=t_dtype(dt)),
-        torch.nn.LayerNorm(hidden, elementwise_affine=False, dtype=t_dtype(dt)),
+        torch.nn.Linear(n_obs, hidden, dtype=torch.float64),
+        torch.nn.LayerNorm(hidden, elementwise_affine=False, dtype=torch.float64),
         torch.nn.LeakyReLU(),
-        torch.nn.Linear(hidden, hidden, dtype=t_dtype(dt)),
-        torch.nn.LayerNorm(hidden, elementwise_affine=False, dtype=t_dtype(dt)),
+        torch.nn.Linear(hidden, hidden, dtype=torch.float64),
+        torch.nn.LayerNorm(hidden, elementwise_affine=False, dtype=torch.float64),
         torch.nn.LeakyReLU(),
-        torch.nn.Linear(hidden, n_actions, dtype=t_dtype(dt)),
+        torch.nn.Linear(hidden, n_actions, dtype=torch.float64),
     )
 
-    lin1 = cx["Linear"](n_obs, hidden)
-    ln1 = cx["LayerNorm"]()
-    act1 = cx["LeakyReLU"]()
-    lin2 = cx["Linear"](hidden, hidden)
-    ln2 = cx["LayerNorm"]()
-    act2 = cx["LeakyReLU"]()
-    lin3 = cx["Linear"](hidden, n_actions)
+    lin1 = SX_LINEAR(n_obs, hidden)
+    ln1 = SX_LAYERNORM()
+    act1 = SX_LEAKYRELU()
+    lin2 = SX_LINEAR(hidden, hidden)
+    ln2 = SX_LAYERNORM()
+    act2 = SX_LEAKYRELU()
+    lin3 = SX_LINEAR(hidden, n_actions)
     copy_weights(tnet, [lin1, lin2, lin3])
 
-    xt = make_tensor(cx, x, [n_obs])
-    lin1.forward(xt)
+    lin1.forward(make_tensor(x, [n_obs]))
     ln1.forward(lin1.output())
     act1.forward(ln1.output())
     lin2.forward(act1.output())
     ln2.forward(lin2.output())
     act2.forward(ln2.output())
     lin3.forward(act2.output())
-    lin3.backward(make_tensor(cx, g, [n_actions]))
+    lin3.backward(make_tensor(g, [n_actions]))
     act2.backward(lin3.input_grad())
     ln2.backward(act2.input_grad())
     lin2.backward(ln2.input_grad())
@@ -286,38 +284,37 @@ def test_tower_dense(cx, dt, rtol, atol):
     return all(results)
 
 
-def test_tower_minatar(cx, dt, rtol, atol):
+def test_tower_minatar(rtol, atol):
     """Exact stream_q_minatar.py StreamQ tower (conv, MinAtar 10x10x4)."""
     torch = torch_mod()
-    print(f"Tower minatar test ({dt}) [StreamQ MinAtar, stream_q_minatar.py]")
+    print("Tower minatar test [StreamQ MinAtar, stream_q_minatar.py]")
     rng = np.random.default_rng(11)
     n_channels, hidden, n_actions = 4, 128, 5
-    x = rng.standard_normal((n_channels, 10, 10)).astype(dt)
-    g = rng.standard_normal(n_actions).astype(dt)
+    x = rng.standard_normal((n_channels, 10, 10))
+    g = rng.standard_normal(n_actions)
 
     tnet = torch.nn.Sequential(
-        torch.nn.Conv2d(n_channels, 16, 3, stride=1, dtype=t_dtype(dt)),
+        torch.nn.Conv2d(n_channels, 16, 3, stride=1, dtype=torch.float64),
         torch.nn.Flatten(start_dim=0),
-        torch.nn.LayerNorm(1024, elementwise_affine=False, dtype=t_dtype(dt)),
+        torch.nn.LayerNorm(1024, elementwise_affine=False, dtype=torch.float64),
         torch.nn.LeakyReLU(),
-        torch.nn.Linear(1024, hidden, dtype=t_dtype(dt)),
-        torch.nn.LayerNorm(hidden, elementwise_affine=False, dtype=t_dtype(dt)),
+        torch.nn.Linear(1024, hidden, dtype=torch.float64),
+        torch.nn.LayerNorm(hidden, elementwise_affine=False, dtype=torch.float64),
         torch.nn.LeakyReLU(),
-        torch.nn.Linear(hidden, n_actions, dtype=t_dtype(dt)),
+        torch.nn.Linear(hidden, n_actions, dtype=torch.float64),
     )
 
-    conv1 = cx["Conv2d"](n_channels, 16, 3, 1)
-    flat = cx["Flatten"]()
-    ln1 = cx["LayerNorm"]()
-    act1 = cx["LeakyReLU"]()
-    lin1 = cx["Linear"](1024, hidden)
-    ln2 = cx["LayerNorm"]()
-    act2 = cx["LeakyReLU"]()
-    lin2 = cx["Linear"](hidden, n_actions)
+    conv1 = SX_CONV2D(n_channels, 16, 3, 1)
+    flat = SX_FLATTEN()
+    ln1 = SX_LAYERNORM()
+    act1 = SX_LEAKYRELU()
+    lin1 = SX_LINEAR(1024, hidden)
+    ln2 = SX_LAYERNORM()
+    act2 = SX_LEAKYRELU()
+    lin2 = SX_LINEAR(hidden, n_actions)
     copy_weights(tnet, [conv1, lin1, lin2])
 
-    xt = make_tensor(cx, x, [n_channels, 10, 10])
-    conv1.forward(xt)
+    conv1.forward(make_tensor(x, [n_channels, 10, 10]))
     flat.forward(conv1.output())
     ln1.forward(flat.output())
     act1.forward(ln1.output())
@@ -325,7 +322,7 @@ def test_tower_minatar(cx, dt, rtol, atol):
     ln2.forward(lin1.output())
     act2.forward(ln2.output())
     lin2.forward(act2.output())
-    lin2.backward(make_tensor(cx, g, [n_actions]))
+    lin2.backward(make_tensor(g, [n_actions]))
     act2.backward(lin2.input_grad())
     ln2.backward(act2.input_grad())
     lin1.backward(ln2.input_grad())
@@ -344,50 +341,49 @@ def test_tower_minatar(cx, dt, rtol, atol):
     return all(results)
 
 
-def test_tower_atari(cx, dt, rtol, atol):
-    """Exact stream_q_atari.py StreamQ tower (conv, run as float64 in the reference)."""
+def test_tower_atari(rtol, atol):
+    """Exact stream_q_atari.py StreamQ tower (conv)."""
     torch = torch_mod()
-    print(f"Tower atari test ({dt}) [StreamQ Atari, stream_q_atari.py]")
+    print("Tower atari test [StreamQ Atari, stream_q_atari.py]")
     rng = np.random.default_rng(12)
     hidden, n_actions = 64, 4
-    x = rng.standard_normal((4, 84, 84)).astype(dt)
-    g = rng.standard_normal(n_actions).astype(dt)
+    x = rng.standard_normal((4, 84, 84))
+    g = rng.standard_normal(n_actions)
 
     tnet = torch.nn.Sequential(
-        torch.nn.Conv2d(4, 32, 8, stride=5, dtype=t_dtype(dt)),
-        torch.nn.LayerNorm([32, 16, 16], elementwise_affine=False, dtype=t_dtype(dt)),
+        torch.nn.Conv2d(4, 32, 8, stride=5, dtype=torch.float64),
+        torch.nn.LayerNorm([32, 16, 16], elementwise_affine=False, dtype=torch.float64),
         torch.nn.LeakyReLU(),
-        torch.nn.Conv2d(32, 64, 4, stride=3, dtype=t_dtype(dt)),
-        torch.nn.LayerNorm([64, 5, 5], elementwise_affine=False, dtype=t_dtype(dt)),
+        torch.nn.Conv2d(32, 64, 4, stride=3, dtype=torch.float64),
+        torch.nn.LayerNorm([64, 5, 5], elementwise_affine=False, dtype=torch.float64),
         torch.nn.LeakyReLU(),
-        torch.nn.Conv2d(64, 64, 3, stride=2, dtype=t_dtype(dt)),
-        torch.nn.LayerNorm([64, 2, 2], elementwise_affine=False, dtype=t_dtype(dt)),
+        torch.nn.Conv2d(64, 64, 3, stride=2, dtype=torch.float64),
+        torch.nn.LayerNorm([64, 2, 2], elementwise_affine=False, dtype=torch.float64),
         torch.nn.LeakyReLU(),
         torch.nn.Flatten(start_dim=0),
-        torch.nn.Linear(256, hidden, dtype=t_dtype(dt)),
-        torch.nn.LayerNorm(hidden, elementwise_affine=False, dtype=t_dtype(dt)),
+        torch.nn.Linear(256, hidden, dtype=torch.float64),
+        torch.nn.LayerNorm(hidden, elementwise_affine=False, dtype=torch.float64),
         torch.nn.LeakyReLU(),
-        torch.nn.Linear(hidden, n_actions, dtype=t_dtype(dt)),
+        torch.nn.Linear(hidden, n_actions, dtype=torch.float64),
     )
 
-    conv1 = cx["Conv2d"](4, 32, 8, 5)
-    ln1 = cx["LayerNorm"]()
-    act1 = cx["LeakyReLU"]()
-    conv2 = cx["Conv2d"](32, 64, 4, 3)
-    ln2 = cx["LayerNorm"]()
-    act2 = cx["LeakyReLU"]()
-    conv3 = cx["Conv2d"](64, 64, 3, 2)
-    ln3 = cx["LayerNorm"]()
-    act3 = cx["LeakyReLU"]()
-    flat = cx["Flatten"]()
-    lin1 = cx["Linear"](256, hidden)
-    ln4 = cx["LayerNorm"]()
-    act4 = cx["LeakyReLU"]()
-    lin2 = cx["Linear"](hidden, n_actions)
+    conv1 = SX_CONV2D(4, 32, 8, 5)
+    ln1 = SX_LAYERNORM()
+    act1 = SX_LEAKYRELU()
+    conv2 = SX_CONV2D(32, 64, 4, 3)
+    ln2 = SX_LAYERNORM()
+    act2 = SX_LEAKYRELU()
+    conv3 = SX_CONV2D(64, 64, 3, 2)
+    ln3 = SX_LAYERNORM()
+    act3 = SX_LEAKYRELU()
+    flat = SX_FLATTEN()
+    lin1 = SX_LINEAR(256, hidden)
+    ln4 = SX_LAYERNORM()
+    act4 = SX_LEAKYRELU()
+    lin2 = SX_LINEAR(hidden, n_actions)
     copy_weights(tnet, [conv1, conv2, conv3, lin1, lin2])
 
-    xt = make_tensor(cx, x, [4, 84, 84])
-    conv1.forward(xt)
+    conv1.forward(make_tensor(x, [4, 84, 84]))
     ln1.forward(conv1.output())
     act1.forward(ln1.output())
     conv2.forward(act1.output())
@@ -401,7 +397,7 @@ def test_tower_atari(cx, dt, rtol, atol):
     ln4.forward(lin1.output())
     act4.forward(ln4.output())
     lin2.forward(act4.output())
-    lin2.backward(make_tensor(cx, g, [n_actions]))
+    lin2.backward(make_tensor(g, [n_actions]))
     act4.backward(lin2.input_grad())
     ln4.backward(act4.input_grad())
     lin1.backward(ln4.input_grad())
@@ -426,47 +422,48 @@ def test_tower_atari(cx, dt, rtol, atol):
     return all(results)
 
 
-def run_dtype(sx, dt, rtol, atol):
-    suffix = "" if dt == np.float32 else "64"
-    cx = {name: getattr(sx, name + suffix)
-          for name in ["Tensor", "Linear", "Conv2d", "LayerNorm", "LeakyReLU", "Softplus", "Tanh", "Flatten"]}
-    ok = True
-    ok &= test_linear(cx, dt, rtol, atol)
-    # MinAtar conv (stream_q_minatar.py) and first Atari conv (stream_q_atari.py)
-    ok &= test_conv2d(cx, dt, rtol, atol, 4, 16, 3, 1, 10, 10, seed=1)
-    ok &= test_conv2d(cx, dt, rtol, atol, 4, 32, 8, 5, 84, 84, seed=2)
-    ok &= test_layernorm(cx, dt, rtol, atol, (128,), seed=5)
-    ok &= test_layernorm(cx, dt, rtol, atol, (32, 16, 16), seed=6)
-    ok &= test_activations(cx, dt, rtol, atol)
-    ok &= test_flatten(cx, dt, rtol, atol)
-    ok &= test_tower_dense(cx, dt, rtol, atol)
-    ok &= test_tower_minatar(cx, dt, rtol, atol)
-    ok &= test_tower_atari(cx, dt, rtol, atol)
-    return ok
-
-
 def main():
-    parser = argparse.ArgumentParser(description="Stage 3 layer parity tests vs PyTorch")
+    parser = argparse.ArgumentParser(description="Stage 3 layer parity tests vs PyTorch (float64)")
     parser.add_argument("--streamx_site", type=str,
                         default="/data/alberta_1_&_2/streamx/.venv/lib/python3.11/site-packages",
                         help="streamx venv site-packages holding the compiled streamx_core")
     args = parser.parse_args()
 
     sx = import_streamx(args.streamx_site)
-    print(f"streamx core: {sx.core_version()}")
+    print(f"streamx core: {sx.core_version()} (float64 core)")
 
-    results = {}
+    # Bind the module classes once for the whole test run.
+    global SX_TENSOR, SX_LINEAR, SX_CONV2D, SX_LAYERNORM, SX_LEAKYRELU, SX_SOFTPLUS, SX_TANH, SX_FLATTEN
+    SX_TENSOR = sx.Tensor
+    SX_LINEAR = sx.Linear
+    SX_CONV2D = sx.Conv2d
+    SX_LAYERNORM = sx.LayerNorm
+    SX_LEAKYRELU = sx.LeakyReLU
+    SX_SOFTPLUS = sx.Softplus
+    SX_TANH = sx.Tanh
+    SX_FLATTEN = sx.Flatten
+
     print("=" * 70)
-    results["float32"] = run_dtype(sx, np.float32, rtol=1e-4, atol=1e-5)
-    print("=" * 70)
-    results["float64"] = run_dtype(sx, np.float64, rtol=1e-9, atol=1e-12)
+    # float64 on both sides: a correct implementation must match to machine
+    # precision, so the gates are tight.
+    ok = True
+    ok &= test_linear(rtol=1e-9, atol=1e-12)
+    # MinAtar conv (stream_q_minatar.py) and first Atari conv (stream_q_atari.py)
+    ok &= test_conv2d(rtol=1e-9, atol=1e-12, in_c=4, out_c=16, k=3, s=1, in_h=10, in_w=10, seed=1)
+    ok &= test_conv2d(rtol=1e-9, atol=1e-12, in_c=4, out_c=32, k=8, s=5, in_h=84, in_w=84, seed=2)
+    ok &= test_layernorm(rtol=1e-9, atol=1e-12, shape=(128,), seed=5)
+    ok &= test_layernorm(rtol=1e-9, atol=1e-12, shape=(32, 16, 16), seed=6)
+    ok &= test_activations(rtol=1e-9, atol=1e-12)
+    ok &= test_flatten(rtol=1e-9, atol=1e-12)
+    ok &= test_tower_dense(rtol=1e-9, atol=1e-12)
+    ok &= test_tower_minatar(rtol=1e-9, atol=1e-12)
+    ok &= test_tower_atari(rtol=1e-9, atol=1e-12)
     print("=" * 70)
 
-    failed = [name for name, ok in results.items() if not ok]
-    if failed:
-        print("PARITY FAILED for:", ", ".join(failed))
+    if not ok:
+        print("PARITY FAILED")
         sys.exit(1)
-    print("ALL PARITY TESTS PASSED (float32 and float64)")
+    print("ALL PARITY TESTS PASSED (float64)")
 
 
 if __name__ == "__main__":

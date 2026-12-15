@@ -9,11 +9,12 @@
 //                                dy[c_o,i,j] * W[c_o,c_i,u,v]
 //   LayerNorm: with xhat = (x - mean) * rstd, rstd = 1/sqrt(var_biased + eps):
 //              dx = rstd * (dy - mean(dy) - xhat * mean(dy * xhat))
-//              (mean/var accumulated in double, matching ATen acc_type)
 //   LeakyReLU: dx = dy * (x > 0 ? 1 : slope)
 //   Softplus:  dx = dy * (x*beta > threshold ? 1 : exp(t)/(exp(t)+1)), t = beta*x
 //   Tanh:      dx = dy * (1 - y^2)
 //   Flatten:   reshape
+//
+// Precision: everything runs in double (float64); see StreamXLayers.h.
 //
 
 #include "StreamXLayers.h"
@@ -36,20 +37,17 @@ int64_t NumelOf(const std::vector<int64_t>& shape)
 
 // ---------------------------------------------------------------- Tensor --
 
-template <typename Scalar>
-Tensor<Scalar>::Tensor()
+Tensor::Tensor()
 {
 }
 
-template <typename Scalar>
-Tensor<Scalar>::Tensor(std::vector<int64_t> shapeInit)
+Tensor::Tensor(std::vector<int64_t> shapeInit)
     : shape(std::move(shapeInit))
 {
-    this->values.assign(static_cast<size_t>(NumelOf(this->shape)), static_cast<Scalar>(0));
+    this->values.assign(static_cast<size_t>(NumelOf(this->shape)), 0.0);
 }
 
-template <typename Scalar>
-Tensor<Scalar>::Tensor(std::vector<Scalar> valuesInit, std::vector<int64_t> shapeInit)
+Tensor::Tensor(std::vector<double> valuesInit, std::vector<int64_t> shapeInit)
     : values(std::move(valuesInit)), shape(std::move(shapeInit))
 {
     if (static_cast<int64_t>(this->values.size()) != NumelOf(this->shape))
@@ -58,29 +56,25 @@ Tensor<Scalar>::Tensor(std::vector<Scalar> valuesInit, std::vector<int64_t> shap
     }
 }
 
-template <typename Scalar>
-int64_t Tensor<Scalar>::Numel() const
+int64_t Tensor::Numel() const
 {
     return NumelOf(this->shape);
 }
 
-template <typename Scalar>
-void Tensor<Scalar>::Zero()
+void Tensor::Zero()
 {
-    std::fill(this->values.begin(), this->values.end(), static_cast<Scalar>(0));
+    std::fill(this->values.begin(), this->values.end(), 0.0);
 }
 
-template <typename Scalar>
-void Tensor<Scalar>::Resize(std::vector<int64_t> shapeInit)
+void Tensor::Resize(std::vector<int64_t> shapeInit)
 {
     this->shape = std::move(shapeInit);
-    this->values.assign(static_cast<size_t>(NumelOf(this->shape)), static_cast<Scalar>(0));
+    this->values.assign(static_cast<size_t>(NumelOf(this->shape)), 0.0);
 }
 
 // ---------------------------------------------------------------- Linear --
 
-template <typename Scalar>
-Linear<Scalar>::Linear(int64_t inFeaturesInit, int64_t outFeaturesInit)
+Linear::Linear(int64_t inFeaturesInit, int64_t outFeaturesInit)
     : inFeatures(inFeaturesInit), outFeatures(outFeaturesInit)
 {
     if (this->inFeatures <= 0 || this->outFeatures <= 0)
@@ -95,8 +89,7 @@ Linear<Scalar>::Linear(int64_t inFeaturesInit, int64_t outFeaturesInit)
     this->biasGrad.Resize({this->outFeatures});
 }
 
-template <typename Scalar>
-void Linear<Scalar>::SetWeight(const std::vector<Scalar>& weightInit)
+void Linear::SetWeight(const std::vector<double>& weightInit)
 {
     if (static_cast<int64_t>(weightInit.size()) != NumelOf(this->weight.shape))
     {
@@ -105,8 +98,7 @@ void Linear<Scalar>::SetWeight(const std::vector<Scalar>& weightInit)
     this->weight.values = weightInit;
 }
 
-template <typename Scalar>
-void Linear<Scalar>::SetBias(const std::vector<Scalar>& biasInit)
+void Linear::SetBias(const std::vector<double>& biasInit)
 {
     if (static_cast<int64_t>(biasInit.size()) != NumelOf(this->bias.shape))
     {
@@ -115,39 +107,33 @@ void Linear<Scalar>::SetBias(const std::vector<Scalar>& biasInit)
     this->bias.values = biasInit;
 }
 
-template <typename Scalar>
-std::vector<Scalar> Linear<Scalar>::Weight() const
+std::vector<double> Linear::Weight() const
 {
     return this->weight.values;
 }
 
-template <typename Scalar>
-std::vector<Scalar> Linear<Scalar>::Bias() const
+std::vector<double> Linear::Bias() const
 {
     return this->bias.values;
 }
 
-template <typename Scalar>
-std::vector<Scalar> Linear<Scalar>::WeightGrad() const
+std::vector<double> Linear::WeightGrad() const
 {
     return this->weightGrad.values;
 }
 
-template <typename Scalar>
-std::vector<Scalar> Linear<Scalar>::BiasGrad() const
+std::vector<double> Linear::BiasGrad() const
 {
     return this->biasGrad.values;
 }
 
-template <typename Scalar>
-void Linear<Scalar>::ZeroGrad()
+void Linear::ZeroGrad()
 {
     this->weightGrad.Zero();
     this->biasGrad.Zero();
 }
 
-template <typename Scalar>
-void Linear<Scalar>::Forward(const Tensor<Scalar>& inputInit)
+void Linear::Forward(const Tensor& inputInit)
 {
     if (inputInit.shape.size() != 1 || inputInit.Numel() != this->inFeatures)
     {
@@ -156,14 +142,14 @@ void Linear<Scalar>::Forward(const Tensor<Scalar>& inputInit)
     this->input = inputInit;
     this->output.Resize({this->outFeatures});
 
-    const Scalar* x = this->input.values.data();
-    const Scalar* w = this->weight.values.data();
-    const Scalar* b = this->bias.values.data();
-    Scalar* y = this->output.values.data();
+    const double* x = this->input.values.data();
+    const double* w = this->weight.values.data();
+    const double* b = this->bias.values.data();
+    double* y = this->output.values.data();
     for (int64_t o = 0; o < this->outFeatures; o++)
     {
-        Scalar acc = b[o];
-        const Scalar* wRow = w + static_cast<size_t>(o * this->inFeatures);
+        double acc = b[o];
+        const double* wRow = w + static_cast<size_t>(o * this->inFeatures);
         for (int64_t i = 0; i < this->inFeatures; i++)
         {
             acc += wRow[i] * x[i];
@@ -172,8 +158,7 @@ void Linear<Scalar>::Forward(const Tensor<Scalar>& inputInit)
     }
 }
 
-template <typename Scalar>
-void Linear<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
+void Linear::Backward(const Tensor& gradOutput)
 {
     if (gradOutput.shape.size() != 1 || gradOutput.Numel() != this->outFeatures)
     {
@@ -185,18 +170,18 @@ void Linear<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     }
     this->inputGrad.Resize(this->input.shape);
 
-    const Scalar* dy = gradOutput.values.data();
-    const Scalar* x = this->input.values.data();
-    const Scalar* w = this->weight.values.data();
-    Scalar* dw = this->weightGrad.values.data();
-    Scalar* db = this->biasGrad.values.data();
-    Scalar* dx = this->inputGrad.values.data();
+    const double* dy = gradOutput.values.data();
+    const double* x = this->input.values.data();
+    const double* w = this->weight.values.data();
+    double* dw = this->weightGrad.values.data();
+    double* db = this->biasGrad.values.data();
+    double* dx = this->inputGrad.values.data();
 
     for (int64_t o = 0; o < this->outFeatures; o++)
     {
         db[o] += dy[o];
         const size_t wOffset = static_cast<size_t>(o * this->inFeatures);
-        const Scalar dyo = dy[o];
+        const double dyo = dy[o];
         for (int64_t i = 0; i < this->inFeatures; i++)
         {
             dw[wOffset + static_cast<size_t>(i)] += dyo * x[i];
@@ -205,22 +190,19 @@ void Linear<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     }
 }
 
-template <typename Scalar>
-Tensor<Scalar> Linear<Scalar>::Output() const
+Tensor Linear::Output() const
 {
     return this->output;
 }
 
-template <typename Scalar>
-Tensor<Scalar> Linear<Scalar>::InputGrad() const
+Tensor Linear::InputGrad() const
 {
     return this->inputGrad;
 }
 
 // ---------------------------------------------------------------- Conv2d --
 
-template <typename Scalar>
-Conv2d<Scalar>::Conv2d(int64_t inChannelsInit, int64_t outChannelsInit, int64_t kernelSizeInit, int64_t strideInit)
+Conv2d::Conv2d(int64_t inChannelsInit, int64_t outChannelsInit, int64_t kernelSizeInit, int64_t strideInit)
     : inChannels(inChannelsInit), outChannels(outChannelsInit), kernelSize(kernelSizeInit), stride(strideInit)
 {
     if (this->inChannels <= 0 || this->outChannels <= 0 || this->kernelSize <= 0 || this->stride <= 0)
@@ -233,8 +215,7 @@ Conv2d<Scalar>::Conv2d(int64_t inChannelsInit, int64_t outChannelsInit, int64_t 
     this->biasGrad.Resize({this->outChannels});
 }
 
-template <typename Scalar>
-void Conv2d<Scalar>::SetWeight(const std::vector<Scalar>& weightInit)
+void Conv2d::SetWeight(const std::vector<double>& weightInit)
 {
     if (static_cast<int64_t>(weightInit.size()) != NumelOf(this->weight.shape))
     {
@@ -243,8 +224,7 @@ void Conv2d<Scalar>::SetWeight(const std::vector<Scalar>& weightInit)
     this->weight.values = weightInit;
 }
 
-template <typename Scalar>
-void Conv2d<Scalar>::SetBias(const std::vector<Scalar>& biasInit)
+void Conv2d::SetBias(const std::vector<double>& biasInit)
 {
     if (static_cast<int64_t>(biasInit.size()) != NumelOf(this->bias.shape))
     {
@@ -253,39 +233,33 @@ void Conv2d<Scalar>::SetBias(const std::vector<Scalar>& biasInit)
     this->bias.values = biasInit;
 }
 
-template <typename Scalar>
-std::vector<Scalar> Conv2d<Scalar>::Weight() const
+std::vector<double> Conv2d::Weight() const
 {
     return this->weight.values;
 }
 
-template <typename Scalar>
-std::vector<Scalar> Conv2d<Scalar>::Bias() const
+std::vector<double> Conv2d::Bias() const
 {
     return this->bias.values;
 }
 
-template <typename Scalar>
-std::vector<Scalar> Conv2d<Scalar>::WeightGrad() const
+std::vector<double> Conv2d::WeightGrad() const
 {
     return this->weightGrad.values;
 }
 
-template <typename Scalar>
-std::vector<Scalar> Conv2d<Scalar>::BiasGrad() const
+std::vector<double> Conv2d::BiasGrad() const
 {
     return this->biasGrad.values;
 }
 
-template <typename Scalar>
-void Conv2d<Scalar>::ZeroGrad()
+void Conv2d::ZeroGrad()
 {
     this->weightGrad.Zero();
     this->biasGrad.Zero();
 }
 
-template <typename Scalar>
-void Conv2d<Scalar>::Forward(const Tensor<Scalar>& inputInit)
+void Conv2d::Forward(const Tensor& inputInit)
 {
     if (inputInit.shape.size() != 3 || inputInit.shape[0] != this->inChannels)
     {
@@ -302,17 +276,17 @@ void Conv2d<Scalar>::Forward(const Tensor<Scalar>& inputInit)
     const int64_t outW = (inW - this->kernelSize) / this->stride + 1;
     this->output.Resize({this->outChannels, outH, outW});
 
-    const Scalar* x = this->input.values.data();
-    const Scalar* w = this->weight.values.data();
-    const Scalar* b = this->bias.values.data();
-    Scalar* y = this->output.values.data();
+    const double* x = this->input.values.data();
+    const double* w = this->weight.values.data();
+    const double* b = this->bias.values.data();
+    double* y = this->output.values.data();
     for (int64_t co = 0; co < this->outChannels; co++)
     {
         for (int64_t i = 0; i < outH; i++)
         {
             for (int64_t j = 0; j < outW; j++)
             {
-                Scalar acc = b[co];
+                double acc = b[co];
                 for (int64_t ci = 0; ci < this->inChannels; ci++)
                 {
                     for (int64_t u = 0; u < this->kernelSize; u++)
@@ -333,8 +307,7 @@ void Conv2d<Scalar>::Forward(const Tensor<Scalar>& inputInit)
     }
 }
 
-template <typename Scalar>
-void Conv2d<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
+void Conv2d::Backward(const Tensor& gradOutput)
 {
     if (gradOutput.shape != this->output.shape)
     {
@@ -350,12 +323,12 @@ void Conv2d<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     const int64_t outW = this->output.shape[2];
     this->inputGrad.Resize(this->input.shape);
 
-    const Scalar* dy = gradOutput.values.data();
-    const Scalar* x = this->input.values.data();
-    const Scalar* w = this->weight.values.data();
-    Scalar* dw = this->weightGrad.values.data();
-    Scalar* db = this->biasGrad.values.data();
-    Scalar* dx = this->inputGrad.values.data();
+    const double* dy = gradOutput.values.data();
+    const double* x = this->input.values.data();
+    const double* w = this->weight.values.data();
+    double* dw = this->weightGrad.values.data();
+    double* db = this->biasGrad.values.data();
+    double* dx = this->inputGrad.values.data();
 
     for (int64_t co = 0; co < this->outChannels; co++)
     {
@@ -363,7 +336,7 @@ void Conv2d<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
         {
             for (int64_t j = 0; j < outW; j++)
             {
-                const Scalar g = dy[static_cast<size_t>((co * outH + i) * outW + j)];
+                const double g = dy[static_cast<size_t>((co * outH + i) * outW + j)];
                 db[co] += g;
                 for (int64_t ci = 0; ci < this->inChannels; ci++)
                 {
@@ -385,22 +358,19 @@ void Conv2d<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     }
 }
 
-template <typename Scalar>
-Tensor<Scalar> Conv2d<Scalar>::Output() const
+Tensor Conv2d::Output() const
 {
     return this->output;
 }
 
-template <typename Scalar>
-Tensor<Scalar> Conv2d<Scalar>::InputGrad() const
+Tensor Conv2d::InputGrad() const
 {
     return this->inputGrad;
 }
 
 // ------------------------------------------------------------- LayerNorm --
 
-template <typename Scalar>
-LayerNorm<Scalar>::LayerNorm(double epsInit)
+LayerNorm::LayerNorm(double epsInit)
     : eps(epsInit), mean(0.0), rstd(1.0)
 {
     if (this->eps < 0.0)
@@ -409,15 +379,13 @@ LayerNorm<Scalar>::LayerNorm(double epsInit)
     }
 }
 
-template <typename Scalar>
-void LayerNorm<Scalar>::ZeroGrad()
+void LayerNorm::ZeroGrad()
 {
     // No learnable parameters (elementwise_affine=False everywhere in the
     // reference); nothing to reset.
 }
 
-template <typename Scalar>
-void LayerNorm<Scalar>::Forward(const Tensor<Scalar>& inputInit)
+void LayerNorm::Forward(const Tensor& inputInit)
 {
     const int64_t n = inputInit.Numel();
     if (n <= 0)
@@ -427,36 +395,29 @@ void LayerNorm<Scalar>::Forward(const Tensor<Scalar>& inputInit)
     this->input = inputInit;
     this->output.Resize(this->input.shape);
 
-    // Double-precision reductions (ATen accumulates mean/var in acc_type).
     double sum = 0.0;
     for (int64_t i = 0; i < n; i++)
     {
-        sum += static_cast<double>(this->input.values[static_cast<size_t>(i)]);
+        sum += this->input.values[static_cast<size_t>(i)];
     }
-    const double meanDouble = sum / static_cast<double>(n);
+    this->mean = sum / static_cast<double>(n);
     double m2 = 0.0;
     for (int64_t i = 0; i < n; i++)
     {
-        const double diff = static_cast<double>(this->input.values[static_cast<size_t>(i)]) - meanDouble;
+        const double diff = this->input.values[static_cast<size_t>(i)] - this->mean;
         m2 += diff * diff;
     }
-    const double varDouble = m2 / static_cast<double>(n); // biased, like torch
+    const double var = m2 / static_cast<double>(n); // biased, like torch
+    this->rstd = 1.0 / std::sqrt(var + this->eps);
 
-    // ATen stores mean and rstd in scalar_t and applies the affine/normalize
-    // step in scalar_t arithmetic, so cache them rounded to Scalar.
-    this->mean = meanDouble;
-    this->rstd = 1.0 / std::sqrt(varDouble + this->eps);
-    const Scalar meanScalar = static_cast<Scalar>(this->mean);
-    const Scalar rstdScalar = static_cast<Scalar>(this->rstd);
-    Scalar* y = this->output.values.data();
+    double* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        y[i] = (this->input.values[static_cast<size_t>(i)] - meanScalar) * rstdScalar;
+        y[i] = (this->input.values[static_cast<size_t>(i)] - this->mean) * this->rstd;
     }
 }
 
-template <typename Scalar>
-void LayerNorm<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
+void LayerNorm::Backward(const Tensor& gradOutput)
 {
     if (gradOutput.shape != this->output.shape)
     {
@@ -469,21 +430,18 @@ void LayerNorm<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     const int64_t n = this->input.Numel();
     this->inputGrad.Resize(this->input.shape);
 
-    const Scalar* x = this->input.values.data();
-    const Scalar* dy = gradOutput.values.data();
-    Scalar* dx = this->inputGrad.values.data();
-    const Scalar meanScalar = static_cast<Scalar>(this->mean);
-    const Scalar rstdScalar = static_cast<Scalar>(this->rstd);
+    const double* x = this->input.values.data();
+    const double* dy = gradOutput.values.data();
+    double* dx = this->inputGrad.values.data();
 
-    // Double-precision reductions of dy and dy * xhat.
+    // Reductions of dy and dy * xhat.
     double sumDy = 0.0;
     double sumDyXhat = 0.0;
     for (int64_t i = 0; i < n; i++)
     {
-        const double xhat = static_cast<double>((x[i] - meanScalar) * rstdScalar);
-        const double dyi = static_cast<double>(dy[i]);
-        sumDy += dyi;
-        sumDyXhat += dyi * xhat;
+        const double xhat = (x[i] - this->mean) * this->rstd;
+        sumDy += dy[i];
+        sumDyXhat += dy[i] * xhat;
     }
     const double meanDy = sumDy / static_cast<double>(n);
     const double meanDyXhat = sumDyXhat / static_cast<double>(n);
@@ -491,54 +449,46 @@ void LayerNorm<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     // dx_i = rstd * (dy_i - mean(dy) - xhat_i * mean(dy * xhat))
     for (int64_t i = 0; i < n; i++)
     {
-        const Scalar xhat = (x[i] - meanScalar) * rstdScalar;
-        const double term = static_cast<double>(dy[i]) - meanDy - static_cast<double>(xhat) * meanDyXhat;
-        dx[i] = static_cast<Scalar>(term * this->rstd);
+        const double xhat = (x[i] - this->mean) * this->rstd;
+        dx[i] = (dy[i] - meanDy - xhat * meanDyXhat) * this->rstd;
     }
 }
 
-template <typename Scalar>
-Tensor<Scalar> LayerNorm<Scalar>::Output() const
+Tensor LayerNorm::Output() const
 {
     return this->output;
 }
 
-template <typename Scalar>
-Tensor<Scalar> LayerNorm<Scalar>::InputGrad() const
+Tensor LayerNorm::InputGrad() const
 {
     return this->inputGrad;
 }
 
 // ------------------------------------------------------------- LeakyReLU --
 
-template <typename Scalar>
-LeakyReLU<Scalar>::LeakyReLU(double negativeSlopeInit)
+LeakyReLU::LeakyReLU(double negativeSlopeInit)
     : negativeSlope(negativeSlopeInit)
 {
 }
 
-template <typename Scalar>
-void LeakyReLU<Scalar>::ZeroGrad()
+void LeakyReLU::ZeroGrad()
 {
 }
 
-template <typename Scalar>
-void LeakyReLU<Scalar>::Forward(const Tensor<Scalar>& inputInit)
+void LeakyReLU::Forward(const Tensor& inputInit)
 {
     this->input = inputInit;
     this->output.Resize(this->input.shape);
     const int64_t n = this->input.Numel();
-    const Scalar* x = this->input.values.data();
-    Scalar* y = this->output.values.data();
-    const Scalar slope = static_cast<Scalar>(this->negativeSlope);
+    const double* x = this->input.values.data();
+    double* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        y[i] = x[i] > static_cast<Scalar>(0) ? x[i] : slope * x[i];
+        y[i] = x[i] > 0.0 ? x[i] : this->negativeSlope * x[i];
     }
 }
 
-template <typename Scalar>
-void LeakyReLU<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
+void LeakyReLU::Backward(const Tensor& gradOutput)
 {
     if (gradOutput.shape != this->output.shape)
     {
@@ -546,65 +496,58 @@ void LeakyReLU<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     }
     const int64_t n = this->input.Numel();
     this->inputGrad.Resize(this->input.shape);
-    const Scalar* x = this->input.values.data();
-    const Scalar* dy = gradOutput.values.data();
-    Scalar* dx = this->inputGrad.values.data();
-    const Scalar slope = static_cast<Scalar>(this->negativeSlope);
+    const double* x = this->input.values.data();
+    const double* dy = gradOutput.values.data();
+    double* dx = this->inputGrad.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        dx[i] = x[i] > static_cast<Scalar>(0) ? dy[i] : slope * dy[i];
+        dx[i] = x[i] > 0.0 ? dy[i] : this->negativeSlope * dy[i];
     }
 }
 
-template <typename Scalar>
-Tensor<Scalar> LeakyReLU<Scalar>::Output() const
+Tensor LeakyReLU::Output() const
 {
     return this->output;
 }
 
-template <typename Scalar>
-Tensor<Scalar> LeakyReLU<Scalar>::InputGrad() const
+Tensor LeakyReLU::InputGrad() const
 {
     return this->inputGrad;
 }
 
 // -------------------------------------------------------------- Softplus --
 
-template <typename Scalar>
-Softplus<Scalar>::Softplus(double betaInit, double thresholdInit)
+Softplus::Softplus(double betaInit, double thresholdInit)
     : beta(betaInit), threshold(thresholdInit)
 {
 }
 
-template <typename Scalar>
-void Softplus<Scalar>::ZeroGrad()
+void Softplus::ZeroGrad()
 {
 }
 
-template <typename Scalar>
-void Softplus<Scalar>::Forward(const Tensor<Scalar>& inputInit)
+void Softplus::Forward(const Tensor& inputInit)
 {
     this->input = inputInit;
     this->output.Resize(this->input.shape);
     const int64_t n = this->input.Numel();
-    const Scalar* x = this->input.values.data();
-    Scalar* y = this->output.values.data();
+    const double* x = this->input.values.data();
+    double* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        const double t = this->beta * static_cast<double>(x[i]);
+        const double t = this->beta * x[i];
         if (t > this->threshold)
         {
             y[i] = x[i]; // linear branch, exactly like ATen
         }
         else
         {
-            y[i] = static_cast<Scalar>(std::log1p(std::exp(t)) / this->beta);
+            y[i] = std::log1p(std::exp(t)) / this->beta;
         }
     }
 }
 
-template <typename Scalar>
-void Softplus<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
+void Softplus::Backward(const Tensor& gradOutput)
 {
     if (gradOutput.shape != this->output.shape)
     {
@@ -612,12 +555,12 @@ void Softplus<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     }
     const int64_t n = this->input.Numel();
     this->inputGrad.Resize(this->input.shape);
-    const Scalar* x = this->input.values.data();
-    const Scalar* dy = gradOutput.values.data();
-    Scalar* dx = this->inputGrad.values.data();
+    const double* x = this->input.values.data();
+    const double* dy = gradOutput.values.data();
+    double* dx = this->inputGrad.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        const double t = this->beta * static_cast<double>(x[i]);
+        const double t = this->beta * x[i];
         if (t > this->threshold)
         {
             dx[i] = dy[i];
@@ -625,51 +568,45 @@ void Softplus<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
         else
         {
             const double expT = std::exp(t);
-            dx[i] = static_cast<Scalar>(static_cast<double>(dy[i]) * expT / (expT + 1.0));
+            dx[i] = dy[i] * expT / (expT + 1.0);
         }
     }
 }
 
-template <typename Scalar>
-Tensor<Scalar> Softplus<Scalar>::Output() const
+Tensor Softplus::Output() const
 {
     return this->output;
 }
 
-template <typename Scalar>
-Tensor<Scalar> Softplus<Scalar>::InputGrad() const
+Tensor Softplus::InputGrad() const
 {
     return this->inputGrad;
 }
 
 // ------------------------------------------------------------------ Tanh --
 
-template <typename Scalar>
-Tanh<Scalar>::Tanh()
+Tanh::Tanh()
 {
 }
 
-template <typename Scalar>
-void Tanh<Scalar>::ZeroGrad()
+void Tanh::ZeroGrad()
 {
 }
 
-template <typename Scalar>
-void Tanh<Scalar>::Forward(const Tensor<Scalar>& inputInit)
+void Tanh::Forward(const Tensor& inputInit)
 {
     this->input = inputInit;
     this->output.Resize(this->input.shape);
     const int64_t n = this->input.Numel();
-    const Scalar* x = this->input.values.data();
-    Scalar* y = this->output.values.data();
+    const double* x = this->input.values.data();
+    double* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
     {
         y[i] = std::tanh(x[i]);
     }
 }
 
-template <typename Scalar>
-void Tanh<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
+void Tanh::Backward(const Tensor& gradOutput)
 {
     if (gradOutput.shape != this->output.shape)
     {
@@ -677,49 +614,43 @@ void Tanh<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     }
     const int64_t n = this->input.Numel();
     this->inputGrad.Resize(this->input.shape);
-    const Scalar* dy = gradOutput.values.data();
-    const Scalar* y = this->output.values.data();
-    Scalar* dx = this->inputGrad.values.data();
+    const double* dy = gradOutput.values.data();
+    const double* y = this->output.values.data();
+    double* dx = this->inputGrad.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        dx[i] = dy[i] * (static_cast<Scalar>(1) - y[i] * y[i]);
+        dx[i] = dy[i] * (1.0 - y[i] * y[i]);
     }
 }
 
-template <typename Scalar>
-Tensor<Scalar> Tanh<Scalar>::Output() const
+Tensor Tanh::Output() const
 {
     return this->output;
 }
 
-template <typename Scalar>
-Tensor<Scalar> Tanh<Scalar>::InputGrad() const
+Tensor Tanh::InputGrad() const
 {
     return this->inputGrad;
 }
 
 // --------------------------------------------------------------- Flatten --
 
-template <typename Scalar>
-Flatten<Scalar>::Flatten()
+Flatten::Flatten()
 {
 }
 
-template <typename Scalar>
-void Flatten<Scalar>::ZeroGrad()
+void Flatten::ZeroGrad()
 {
 }
 
-template <typename Scalar>
-void Flatten<Scalar>::Forward(const Tensor<Scalar>& inputInit)
+void Flatten::Forward(const Tensor& inputInit)
 {
     this->inputShape = inputInit.shape;
     this->output.Resize({inputInit.Numel()});
     this->output.values = inputInit.values;
 }
 
-template <typename Scalar>
-void Flatten<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
+void Flatten::Backward(const Tensor& gradOutput)
 {
     if (gradOutput.shape.size() != 1 || gradOutput.Numel() != NumelOf(this->inputShape))
     {
@@ -729,35 +660,14 @@ void Flatten<Scalar>::Backward(const Tensor<Scalar>& gradOutput)
     this->inputGrad.values = gradOutput.values;
 }
 
-template <typename Scalar>
-Tensor<Scalar> Flatten<Scalar>::Output() const
+Tensor Flatten::Output() const
 {
     return this->output;
 }
 
-template <typename Scalar>
-Tensor<Scalar> Flatten<Scalar>::InputGrad() const
+Tensor Flatten::InputGrad() const
 {
     return this->inputGrad;
 }
-
-// ------------------------------------------------- explicit instantiations --
-
-template class Tensor<float>;
-template class Tensor<double>;
-template class Linear<float>;
-template class Linear<double>;
-template class Conv2d<float>;
-template class Conv2d<double>;
-template class LayerNorm<float>;
-template class LayerNorm<double>;
-template class LeakyReLU<float>;
-template class LeakyReLU<double>;
-template class Softplus<float>;
-template class Softplus<double>;
-template class Tanh<float>;
-template class Tanh<double>;
-template class Flatten<float>;
-template class Flatten<double>;
 
 } // namespace streamx

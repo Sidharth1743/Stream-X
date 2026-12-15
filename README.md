@@ -11,6 +11,12 @@ The C++ core implements the networks, optimizers, and learning algorithms.
 Environments (gymnasium / MinAtar / Atari) remain on the Python side; the
 Python driver calls into the compiled core each time step.
 
+**Precision**: the core runs in **float64 (double) only**. The Atari
+reference scripts already run under `torch.float64`; the classic-control and
+MinAtar scripts use `torch.float32` but are algorithmically identical, so
+float64 gives machine-precision parity everywhere and much tighter test
+gates.
+
 ## Layout
 
 ```
@@ -38,7 +44,7 @@ python examples/demo.py
 |---|---|---|
 | 1 | Understand both codebases | done |
 | 2 | Repo skeleton (this) | done |
-| 3 | Layers: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten (manual backward) | **done — parity verified vs torch** |
+| 3 | Layers: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten (manual backward, float64-only) | **done — parity vs torch at machine precision** |
 | 4 | StreamingOptimizer | pending |
 | 5 | sparse_init (ERK) | pending |
 | 6 | NormalizeObservation / ScaleReward | pending |
@@ -67,8 +73,9 @@ site-packages):
 ```
 
 Checks every layer forward/backward against the exact torch module used by
-the reference scripts (float32 and float64), including the three exact
-network towers from stream_q.py / stream_q_minatar.py / stream_q_atari.py.
+the reference scripts — both sides in float64, so results must match to
+machine precision (~1e-15) — including the three exact network towers from
+stream_q.py / stream_q_minatar.py / stream_q_atari.py.
 
 ## License
 
