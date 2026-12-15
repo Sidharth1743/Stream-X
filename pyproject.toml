@@ -1,0 +1,27 @@
+[build-system]
+requires = ["scikit-build-core>=0.9", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "streamx"
+version = "0.1.0"
+description = "C++ implementation of the Stream-X streaming deep reinforcement learning algorithms"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "CC-BY-NC-4.0"}
+authors = [{name = "Stream-X C++ conversion"}]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: C++",
+  "Operating System :: OS Independent",
+]
+
+[project.urls]
+Homepage = "https://github.com/mohmdelsayed/streaming-drl"
+
+[tool.scikit-build]
+# Where the pure-Python package lives
+wheel.packages = ["src/streamx"]
+
+[tool.scikit-build.cmake]
+version = ">=3.21"

@@ -1,0 +1,61 @@
+# Stream-X (C++)
+
+C++ implementation of the Stream-X streaming deep reinforcement learning algorithms
+from [streaming-drl](https://github.com/mohmdelsayed/streaming-drl)
+(*Streaming Deep Reinforcement Learning Finally Works*, Elsayed et al., 2026),
+packaged like [SwiftTD](https://github.com/khurramjaved96/SwiftTD):
+a dependency-free C++ core with thin pybind11 bindings, built with
+scikit-build-core.
+
+The C++ core implements the networks, optimizers, and learning algorithms.
+Environments (gymnasium / MinAtar / Atari) remain on the Python side; the
+Python driver calls into the compiled core each time step.
+
+## Layout
+
+```
+streamx/
+├── CMakeLists.txt          # C++23, -O3, static core lib + pybind11 module
+├── pyproject.toml          # scikit-build-core packaging
+├── src/cpp/                # C++ core (streamx_cpp) + pybind.cpp (streamx_core)
+├── src/streamx/            # Python wrapper package
+├── examples/               # usage demos
+└── tests/                  # parity tests vs the Python reference (Stage 3+)
+```
+
+## Build & install
+
+```bash
+cd streamx
+uv venv --python 3.11
+uv pip install .
+python examples/demo.py
+```
+
+## Conversion stages
+
+| Stage | Component | Status |
+|---|---|---|
+| 1 | Understand both codebases | done |
+| 2 | Repo skeleton (this) | done |
+| 3 | Layers: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Flatten (manual backward) | pending |
+| 4 | StreamingOptimizer | pending |
+| 5 | sparse_init (ERK) | pending |
+| 6 | NormalizeObservation / ScaleReward | pending |
+| 7 | Stream-Q end-to-end (CartPole) | pending |
+| 8 | Stream-SARSA | pending |
+| 9 | Stream-TD | pending |
+| 10 | Stream-AC discrete | pending |
+| 11 | Stream-AC continuous | pending |
+| 12 | Stream-RAC | pending |
+| 13 | MinAtar variants | pending |
+| 14 | Atari variant (float64) | pending |
+| 15 | Drivers + pickle output compatibility + compare_prediction | pending |
+
+Each stage is converted one at a time and validated against the Python
+reference before moving on.
+
+## License
+
+Distributed under the same terms as the upstream streaming-drl repository
+(CC BY-NC 4.0).
