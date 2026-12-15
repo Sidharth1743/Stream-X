@@ -38,7 +38,7 @@ python examples/demo.py
 |---|---|---|
 | 1 | Understand both codebases | done |
 | 2 | Repo skeleton (this) | done |
-| 3 | Layers: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Flatten (manual backward) | pending |
+| 3 | Layers: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten (manual backward) | **done — parity verified vs torch** |
 | 4 | StreamingOptimizer | pending |
 | 5 | sparse_init (ERK) | pending |
 | 6 | NormalizeObservation / ScaleReward | pending |
@@ -54,6 +54,21 @@ python examples/demo.py
 
 Each stage is converted one at a time and validated against the Python
 reference before moving on.
+
+### Parity tests (Stage 3)
+
+Run with the streaming-drl venv python (it has torch; both venvs are
+CPython 3.11 so the compiled extension is loaded from the streamx venv's
+site-packages):
+
+```bash
+/data/alberta_1_&_2/streaming-drl/.venv/bin/python tests/parity_layers.py \
+    --streamx_site /data/alberta_1_&_2/streamx/.venv/lib/python3.11/site-packages
+```
+
+Checks every layer forward/backward against the exact torch module used by
+the reference scripts (float32 and float64), including the three exact
+network towers from stream_q.py / stream_q_minatar.py / stream_q_atari.py.
 
 ## License
 
