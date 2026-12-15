@@ -220,6 +220,11 @@ Tensor* Linear::BiasGradTensor()
     return &this->biasGrad;
 }
 
+std::vector<int64_t> Linear::WeightShape() const
+{
+    return this->weight.shape;
+}
+
 // ---------------------------------------------------------------- Conv2d --
 
 Conv2d::Conv2d(int64_t inChannelsInit, int64_t outChannelsInit, int64_t kernelSizeInit, int64_t strideInit)
@@ -406,6 +411,11 @@ Tensor* Conv2d::WeightGradTensor()
 Tensor* Conv2d::BiasGradTensor()
 {
     return &this->biasGrad;
+}
+
+std::vector<int64_t> Conv2d::WeightShape() const
+{
+    return this->weight.shape;
 }
 
 // ------------------------------------------------------------- LayerNorm --

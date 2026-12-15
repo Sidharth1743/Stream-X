@@ -83,6 +83,7 @@ public:
     Tensor* BiasTensor();
     Tensor* WeightGradTensor();
     Tensor* BiasGradTensor();
+    std::vector<int64_t> WeightShape() const;
 
 private:
     int64_t inFeatures;
@@ -123,6 +124,7 @@ public:
     Tensor* BiasTensor();
     Tensor* WeightGradTensor();
     Tensor* BiasGradTensor();
+    std::vector<int64_t> WeightShape() const;
 
 private:
     int64_t inChannels;

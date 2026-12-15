@@ -3,6 +3,7 @@
 #include "Version.h"
 #include "StreamXLayers.h"
 #include "StreamingOptimizer.h"
+#include "SparseInit.h"
 
 namespace py = pybind11;
 using namespace streamx;
@@ -40,7 +41,8 @@ void BindLinear(py::module_& m, const char* name)
         .def("forward", &Linear::Forward, "Run the layer on an input tensor", py::arg("input"))
         .def("backward", &Linear::Backward, "Backpropagate a gradient tensor", py::arg("grad_output"))
         .def("output", &Linear::Output, "The output tensor of the last forward")
-        .def("input_grad", &Linear::InputGrad, "The input gradient of the last backward");
+        .def("input_grad", &Linear::InputGrad, "The input gradient of the last backward")
+        .def("weight_shape", &Linear::WeightShape, "Shape of the weight tensor, {out, in}");
 }
 
 void BindConv2d(py::module_& m, const char* name)
@@ -59,7 +61,8 @@ void BindConv2d(py::module_& m, const char* name)
         .def("forward", &Conv2d::Forward, "Run the layer on a {C, H, W} tensor", py::arg("input"))
         .def("backward", &Conv2d::Backward, "Backpropagate a gradient tensor", py::arg("grad_output"))
         .def("output", &Conv2d::Output, "The output tensor of the last forward")
-        .def("input_grad", &Conv2d::InputGrad, "The input gradient of the last backward");
+        .def("input_grad", &Conv2d::InputGrad, "The input gradient of the last backward")
+        .def("weight_shape", &Conv2d::WeightShape, "Shape of the weight tensor, {out_c, in_c, k, k}");
 }
 
 void BindLayerNorm(py::module_& m, const char* name)
@@ -194,4 +197,13 @@ PYBIND11_MODULE(streamx_core, m)
     // ---- Optimizers (Stage 4) ----
     BindStreamingOptimizer(m, "StreamingOptimizer");
     BindBoundedOptimizer(m, "BoundedOptimizer");
+
+    // ---- Sparse init (Stage 5) ----
+    m.def("sparse_init", &streamx::SparseInit,
+          "ERK global-sparsity initialization (sparse_init.py): re-initializes every weight row and "
+          "zeroes ceil(sparsity * row_width) random positions per row; biases are zeroed. Returns the "
+          "per-layer sparsity ordered [linears..., convs...]. `seed` omitted = random.",
+          py::arg("linears"), py::arg("convs"), py::arg("target_sparsity"),
+          py::arg("init_type") = "uniform", py::arg("seed") = std::nullopt,
+          py::arg("min_density") = 0.0, py::arg("max_density") = 1.0, py::arg("min_active") = 0);
 }
