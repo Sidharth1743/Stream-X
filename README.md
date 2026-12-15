@@ -47,7 +47,7 @@ python examples/demo.py
 | 3 | Layers: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten (manual backward, float64-only) | **done — parity vs torch at machine precision** |
 | 4 | StreamingOptimizer (+ BoundedOptimizer) | **done — parity vs optimizer.py, bit-exact states** |
 | 5 | sparse_init (ERK) | **done — allocation matches exactly, value distributions verified** |
-| 6 | NormalizeObservation / ScaleReward | pending |
+| 6 | NormalizeObservation / ScaleReward | **done — exact vs float64 reference formulas, float32 reference within noise** |
 | 7 | Stream-Q end-to-end (CartPole) | pending |
 | 8 | Stream-SARSA | pending |
 | 9 | Stream-TD | pending |
@@ -101,6 +101,19 @@ traces / max_v / exp_avg / step counters and constructor validation errors.
 The ERK sparsity allocation is deterministic and must match exactly; per-row
 zero counts, totals, and biases are compared exactly, and the drawn values
 are checked against the reference distributions (RNGs differ by design).
+
+### Transform parity tests (Stage 6)
+
+```bash
+/data/alberta_1_&_2/streaming-drl/.venv/bin/python tests/parity_transforms.py \
+    --streamx_site /data/alberta_1_&_2/streamx/.venv/lib/python3.11/site-packages \
+    --ref_repo /data/alberta_1_&_2/streaming-drl
+```
+
+`SampleMeanStd`, `NormalizeObservation` (dense + Atari-style `shared_axis`
+per-frame stats), and `ScaleReward` are compared exactly against float64
+re-implementations of the reference formulas, and within float32 noise
+against the actual reference classes driven through gymnasium Box spaces.
 
 ## License
 

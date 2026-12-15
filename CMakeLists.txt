@@ -18,13 +18,14 @@ find_package(pybind11 CONFIG REQUIRED)
 #   src/cpp/StreamXLayers.cpp     (DONE: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten — float64)
 #   src/cpp/StreamingOptimizer.cpp  (DONE: StreamingOptimizer, BoundedOptimizer)
 #   src/cpp/SparseInit.cpp          (DONE: ERK global-sparsity init)
-#   src/cpp/ObsRewardTransforms.cpp
+#   src/cpp/ObsRewardTransforms.cpp (DONE: SampleMeanStd, NormalizeObservation, ScaleReward)
 #   src/cpp/StreamQ.cpp / StreamSARSA.cpp / StreamAC.cpp / StreamRAC.cpp ...
 add_library(streamx_cpp STATIC
         src/cpp/Version.cpp
         src/cpp/StreamXLayers.cpp
         src/cpp/StreamingOptimizer.cpp
         src/cpp/SparseInit.cpp
+        src/cpp/ObsRewardTransforms.cpp
 )
 target_include_directories(streamx_cpp PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp

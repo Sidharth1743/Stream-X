@@ -6,6 +6,7 @@ from streamx_core import (
     Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten,
     StreamingOptimizer, BoundedOptimizer,
     sparse_init,
+    SampleMeanStd, NormalizeObservation, ScaleReward,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "Tensor", "Linear", "Conv2d", "LayerNorm", "LeakyReLU", "Softplus", "Tanh", "Flatten",
     "StreamingOptimizer", "BoundedOptimizer",
     "sparse_init",
+    "SampleMeanStd", "NormalizeObservation", "ScaleReward",
 ]

@@ -4,6 +4,7 @@
 #include "StreamXLayers.h"
 #include "StreamingOptimizer.h"
 #include "SparseInit.h"
+#include "ObsRewardTransforms.h"
 
 namespace py = pybind11;
 using namespace streamx;
@@ -206,4 +207,38 @@ PYBIND11_MODULE(streamx_core, m)
           py::arg("linears"), py::arg("convs"), py::arg("target_sparsity"),
           py::arg("init_type") = "uniform", py::arg("seed") = std::nullopt,
           py::arg("min_density") = 0.0, py::arg("max_density") = 1.0, py::arg("min_active") = 0);
+
+    // ---- Observation / reward transforms (Stage 6) ----
+    py::class_<SampleMeanStd>(m, "SampleMeanStd")
+        .def(py::init<std::vector<int64_t>>(), "Welford-style running mean and sample variance per element",
+             py::arg("shape") = std::vector<int64_t>{})
+        .def("update", &SampleMeanStd::Update, "Update the running statistics with a sample", py::arg("x"))
+        .def("mean", &SampleMeanStd::Mean, "Current running mean")
+        .def("var", &SampleMeanStd::Var, "Current running sample variance")
+        .def("count", &SampleMeanStd::Count, "Number of updates so far");
+
+    py::class_<NormalizeObservation>(m, "NormalizeObservation")
+        .def(py::init<std::vector<int64_t>, double, int64_t>(),
+             "Running observation normalization (obs_reward_transforms.py). shared_axis=-1 normalizes "
+             "per element; shared_axis=a keeps per-frame stats excluding the stack axis a (Atari frame "
+             "stacks). Apply any transform to the observation before calling normalize.",
+             py::arg("obs_shape"), py::arg("epsilon") = 1e-8, py::arg("shared_axis") = -1)
+        .def("normalize", &NormalizeObservation::Normalize,
+             "Update the stats and return the normalized observation", py::arg("obs"))
+        .def("mean", &NormalizeObservation::Mean, "Current observation mean")
+        .def("var", &NormalizeObservation::Var, "Current observation variance")
+        .def("count", &NormalizeObservation::Count, "Number of updates so far")
+        .def("epsilon", &NormalizeObservation::Epsilon, "The epsilon used in the normalization");
+
+    py::class_<ScaleReward>(m, "ScaleReward")
+        .def(py::init<double, double>(),
+             "Discounted-return-trace reward scaling (obs_reward_transforms.py ScaleReward)",
+             py::arg("gamma") = 0.99, py::arg("epsilon") = 1e-8)
+        .def("scale", &ScaleReward::Scale,
+             "Scale a reward; resets the trace on terminated/truncated (after scaling)",
+             py::arg("reward"), py::arg("terminated") = false, py::arg("truncated") = false)
+        .def("reward_trace", &ScaleReward::RewardTrace, "Current discounted return trace")
+        .def("var", &ScaleReward::Var, "Current return-trace variance")
+        .def("mean", &ScaleReward::Mean, "Current return-trace mean")
+        .def("count", &ScaleReward::Count, "Number of updates so far");
 }
