@@ -2,6 +2,7 @@
 #include <pybind11/stl.h>
 #include "Version.h"
 #include "StreamXLayers.h"
+#include "StreamingOptimizer.h"
 
 namespace py = pybind11;
 using namespace streamx;
@@ -117,6 +118,60 @@ void BindFlatten(py::module_& m, const char* name)
         .def("output", &Flatten::Output, "The output tensor of the last forward")
         .def("input_grad", &Flatten::InputGrad, "The input gradient of the last backward");
 }
+
+void BindStreamingOptimizer(py::module_& m, const char* name)
+{
+    py::class_<StreamingOptimizer>(m, name)
+        .def(py::init<double, double, double, double, double>(),
+             "Streaming optimizer with eligibility traces and a running-max update bound "
+             "(optimizer.py StreamingOptimizer). Registered layers must outlive the optimizer.",
+             py::arg("lr") = 1e-4, py::arg("gamma") = 0.99, py::arg("lamda") = 0.8,
+             py::arg("beta") = 0.99995, py::arg("eps") = 1e-8)
+        .def("add_layer", static_cast<void (StreamingOptimizer::*)(Linear*)>(&StreamingOptimizer::AddLayer),
+             "Register a Linear layer's weight and bias parameters (in that order)", py::arg("layer"))
+        .def("add_layer", static_cast<void (StreamingOptimizer::*)(Conv2d*)>(&StreamingOptimizer::AddLayer),
+             "Register a Conv2d layer's weight and bias parameters (in that order)", py::arg("layer"))
+        .def("zero_grad", &StreamingOptimizer::ZeroGrad, "Zero every registered parameter gradient")
+        .def("step", &StreamingOptimizer::Step,
+             "One optimizer step; reset=True zeroes the eligibility traces after the update",
+             py::arg("delta") = 1.0, py::arg("reset") = false)
+        .def("set_grad", &StreamingOptimizer::SetGrad,
+             "Overwrite the gradient of registered parameter `index` (like p.grad = ...)",
+             py::arg("index"), py::arg("values"))
+        .def("param", &StreamingOptimizer::Param, "Copy of registered parameter `index` values", py::arg("index"))
+        .def("trace", &StreamingOptimizer::Trace,
+             "Copy of the eligibility trace of registered parameter `index`", py::arg("index"))
+        .def("max_v", &StreamingOptimizer::MaxV,
+             "Copy of the running max of registered parameter `index`", py::arg("index"))
+        .def("num_params", &StreamingOptimizer::NumParams, "Number of registered parameter tensors");
+}
+
+void BindBoundedOptimizer(py::module_& m, const char* name)
+{
+    py::class_<BoundedOptimizer>(m, name)
+        .def(py::init<double, double, double, double>(),
+             "Adam-like optimizer with a running-max second moment (optimizer.py BoundedOptimizer; "
+             "unused by the reference experiment scripts, ported for completeness). "
+             "Registered layers must outlive the optimizer.",
+             py::arg("lr") = 1e-4, py::arg("beta1") = 0.9, py::arg("beta2") = 0.999, py::arg("eps") = 1e-8)
+        .def("add_layer", static_cast<void (BoundedOptimizer::*)(Linear*)>(&BoundedOptimizer::AddLayer),
+             "Register a Linear layer's weight and bias parameters (in that order)", py::arg("layer"))
+        .def("add_layer", static_cast<void (BoundedOptimizer::*)(Conv2d*)>(&BoundedOptimizer::AddLayer),
+             "Register a Conv2d layer's weight and bias parameters (in that order)", py::arg("layer"))
+        .def("zero_grad", &BoundedOptimizer::ZeroGrad, "Zero every registered parameter gradient")
+        .def("step", &BoundedOptimizer::Step, "One optimizer step")
+        .def("set_grad", &BoundedOptimizer::SetGrad,
+             "Overwrite the gradient of registered parameter `index` (like p.grad = ...)",
+             py::arg("index"), py::arg("values"))
+        .def("param", &BoundedOptimizer::Param, "Copy of registered parameter `index` values", py::arg("index"))
+        .def("exp_avg", &BoundedOptimizer::ExpAvg,
+             "Copy of the exp_avg state of registered parameter `index`", py::arg("index"))
+        .def("max_v", &BoundedOptimizer::MaxV,
+             "Copy of the running max of registered parameter `index`", py::arg("index"))
+        .def("step_count", &BoundedOptimizer::StepCount,
+             "Number of steps taken for registered parameter `index`", py::arg("index"))
+        .def("num_params", &BoundedOptimizer::NumParams, "Number of registered parameter tensors");
+}
 } // namespace
 
 PYBIND11_MODULE(streamx_core, m)
@@ -135,4 +190,8 @@ PYBIND11_MODULE(streamx_core, m)
     BindSoftplus(m, "Softplus");
     BindTanh(m, "Tanh");
     BindFlatten(m, "Flatten");
+
+    // ---- Optimizers (Stage 4) ----
+    BindStreamingOptimizer(m, "StreamingOptimizer");
+    BindBoundedOptimizer(m, "BoundedOptimizer");
 }

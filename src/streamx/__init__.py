@@ -4,10 +4,12 @@ from ._version import __version__
 from streamx_core import (
     core_version,
     Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten,
+    StreamingOptimizer, BoundedOptimizer,
 )
 
 __all__ = [
     "__version__",
     "core_version",
     "Tensor", "Linear", "Conv2d", "LayerNorm", "LeakyReLU", "Softplus", "Tanh", "Flatten",
+    "StreamingOptimizer", "BoundedOptimizer",
 ]

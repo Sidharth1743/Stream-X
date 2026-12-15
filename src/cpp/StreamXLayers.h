@@ -76,6 +76,14 @@ public:
     Tensor Output() const;
     Tensor InputGrad() const;
 
+    // Raw views for optimizer registration (StreamingOptimizer updates these
+    // in place). Weight/Bias return the parameter tensors; *GradTensor the
+    // matching gradient tensors. Shapes: weight {out, in}, bias {out}.
+    Tensor* WeightTensor();
+    Tensor* BiasTensor();
+    Tensor* WeightGradTensor();
+    Tensor* BiasGradTensor();
+
 private:
     int64_t inFeatures;
     int64_t outFeatures;
@@ -108,6 +116,13 @@ public:
     void Backward(const Tensor& gradOutput);
     Tensor Output() const;
     Tensor InputGrad() const;
+
+    // Raw views for optimizer registration (see Linear above).
+    // Shapes: weight {out_c, in_c, k, k}, bias {out_c}.
+    Tensor* WeightTensor();
+    Tensor* BiasTensor();
+    Tensor* WeightGradTensor();
+    Tensor* BiasGradTensor();
 
 private:
     int64_t inChannels;

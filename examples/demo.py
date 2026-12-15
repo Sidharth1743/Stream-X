@@ -20,3 +20,10 @@ lin.backward(g)
 
 print("Linear forward:", [round(v, 6) for v in lin.output().values])
 print("Linear input_grad:", [round(v, 6) for v in lin.input_grad().values])
+
+# StreamingOptimizer demo: one bounded update on the layer's parameters.
+opt = streamx.StreamingOptimizer(lr=0.01, gamma=0.99, lamda=0.8, beta=0.999)
+opt.add_layer(lin)  # registers weight + bias; the layer must outlive the optimizer
+opt.step(delta=1.0, reset=False)
+print("StreamingOptimizer weight after one step:", [round(v, 6) for v in opt.param(0)])
+

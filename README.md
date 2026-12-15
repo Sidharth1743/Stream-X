@@ -45,7 +45,7 @@ python examples/demo.py
 | 1 | Understand both codebases | done |
 | 2 | Repo skeleton (this) | done |
 | 3 | Layers: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten (manual backward, float64-only) | **done — parity vs torch at machine precision** |
-| 4 | StreamingOptimizer | pending |
+| 4 | StreamingOptimizer (+ BoundedOptimizer) | **done — parity vs optimizer.py, bit-exact states** |
 | 5 | sparse_init (ERK) | pending |
 | 6 | NormalizeObservation / ScaleReward | pending |
 | 7 | Stream-Q end-to-end (CartPole) | pending |
@@ -76,6 +76,19 @@ Checks every layer forward/backward against the exact torch module used by
 the reference scripts — both sides in float64, so results must match to
 machine precision (~1e-15) — including the three exact network towers from
 stream_q.py / stream_q_minatar.py / stream_q_atari.py.
+
+### Optimizer parity tests (Stage 4)
+
+```bash
+/data/alberta_1_&_2/streaming-drl/.venv/bin/python tests/parity_optimizer.py \
+    --streamx_site /data/alberta_1_&_2/streamx/.venv/lib/python3.11/site-packages \
+    --ref_repo /data/alberta_1_&_2/streaming-drl
+```
+
+Feeds identical grad/delta/reset sequences to the C++ and Python
+`StreamingOptimizer` (both prescribed and variant configs) and
+`BoundedOptimizer`, comparing every parameter after every step plus final
+traces / max_v / exp_avg / step counters and constructor validation errors.
 
 ## License
 

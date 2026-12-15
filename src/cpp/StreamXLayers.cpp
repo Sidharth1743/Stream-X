@@ -200,6 +200,26 @@ Tensor Linear::InputGrad() const
     return this->inputGrad;
 }
 
+Tensor* Linear::WeightTensor()
+{
+    return &this->weight;
+}
+
+Tensor* Linear::BiasTensor()
+{
+    return &this->bias;
+}
+
+Tensor* Linear::WeightGradTensor()
+{
+    return &this->weightGrad;
+}
+
+Tensor* Linear::BiasGradTensor()
+{
+    return &this->biasGrad;
+}
+
 // ---------------------------------------------------------------- Conv2d --
 
 Conv2d::Conv2d(int64_t inChannelsInit, int64_t outChannelsInit, int64_t kernelSizeInit, int64_t strideInit)
@@ -366,6 +386,26 @@ Tensor Conv2d::Output() const
 Tensor Conv2d::InputGrad() const
 {
     return this->inputGrad;
+}
+
+Tensor* Conv2d::WeightTensor()
+{
+    return &this->weight;
+}
+
+Tensor* Conv2d::BiasTensor()
+{
+    return &this->bias;
+}
+
+Tensor* Conv2d::WeightGradTensor()
+{
+    return &this->weightGrad;
+}
+
+Tensor* Conv2d::BiasGradTensor()
+{
+    return &this->biasGrad;
 }
 
 // ------------------------------------------------------------- LayerNorm --
