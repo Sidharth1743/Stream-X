@@ -42,7 +42,7 @@ python examples/demo.py
 | 4     | StreamingOptimizer (+ BoundedOptimizer)                                                                       | **done — parity vs optimizer.py, bit-exact states**                                  |
 | 5     | sparse_init (ERK)                                                                                             | **done — allocation matches exactly, value distributions verified**                  |
 | 6     | NormalizeObservation / ScaleReward                                                                            | **done — exact vs float64 reference formulas, float32 reference within noise**       |
-| 7     | **Stream-Q end-to-end (CartPole)**                                                                            | **done — 3000-step parity at 1e-16; AVX2-packed + fused build verified; native CartPole byte-identical to gymnasium; multi-env SPS gains +23–39%** |
+| 7     | **Stream-Q end-to-end (CartPole)**                                                                            | **done — 3000-step parity at 1e-16; AVX2-packed + fused build verified; multi-env SPS gains +23–39%** |
 | 8     | Stream-SARSA                                                                                                  | pending                                                                              |
 | 9     | Stream-TD                                                                                                     | pending                                                                              |
 | 10    | Stream-AC discrete                                                                                            | pending                                                                              |
@@ -66,8 +66,6 @@ Test suites in `tests/` (run with the streaming-drl venv python, passing
 - `parity_sparse_init.py` — ERK allocation exact, distributions verified
 - `parity_transforms.py` — obs/reward transforms exact
 - `parity_stream_q.py` — 3000-step agent parity (q, delta, params ~1e-16)
-- `parity_cartpole_native.py` — native C++ CartPole vs gymnasium: byte-identical
-  trajectories (returns + termination steps) over 20k steps
 
 SPS, best of 3, 5000 steps (float64 core, gymnasium python loop via
 `examples/run_stream_q_cartpole.py`):
@@ -79,11 +77,9 @@ SPS, best of 3, 5000 steps (float64 core, gymnasium python loop via
 | MountainCar-v0 | 14,813 | 20,364 | +37% |
 | Acrobot-v1 | 8,938 | 11,022 | +23% |
 
-`--native` (C++ CartPole environment, CartPole-v1 headless only): ~31.5k SPS
-at 60k steps, byte-identical results to the gymnasium path. Agent-only
-throughput is ~27–30k SPS and flat across observation dims 2–8. The gains
-are general (agent-side packed forward + fused backward + forward
-memoization); the extra CartPole jump comes from the native environment.
+Agent-only throughput is ~27–30k SPS and flat across observation dims 2–8.
+The gains are general (agent-side packed forward + fused backward + forward
+memoization), not specific to one environment.
 
 ## License
 

@@ -55,59 +55,31 @@ def main(args):
     returns, term_time_steps = [], []
     episode_num = 1
     s, _ = env.reset(seed=args.seed)
-    if args.native:
-        from streamx_core import _run_cartpole_episode
-        from gymnasium.envs.classic_control.cartpole import CartPoleEnv
-
-        if type(env.unwrapped) is not CartPoleEnv or args.env_name != "CartPole-v1" or args.render:
-            raise ValueError("--native requires headless Gymnasium CartPole-v1")
-
-        t = 0
-        t0 = time.perf_counter()
-        while t < args.total_steps:
-            steps, done = _run_cartpole_episode(
-                agent, normalizer, scaler, env.unwrapped.state, args.total_steps - t,
-            )
-            t += steps
-            if not done:
-                break
-            episode_return = np.float32(steps)
+    st = normalizer.normalize(to_tensor(s))
+    a, _ = agent.sample_action(st)
+    t0 = time.perf_counter()
+    for t in range(1, args.total_steps + 1):
+        s_prime, r, terminated, truncated, info = env.step(int(a))
+        st_prime = normalizer.normalize(to_tensor(s_prime))
+        r_scaled = scaler.scale(float(r), terminated, truncated)
+        if terminated or truncated:
+            a_prime, nongreedy = None, False
+        else:
+            a_prime, nongreedy = agent.sample_action(st_prime)
+        agent.update_params(st, a, r_scaled, st_prime, terminated, truncated, nongreedy)
+        if terminated or truncated:
             if args.debug:
-                print(f"Episodic Return: {episode_return}, Time Step {t}, "
+                print(f"Episodic Return: {info['episode']['r'][0]}, Time Step {t}, "
                       f"Episode Number {episode_num}, Epsilon {agent.epsilon()}")
-            returns.append(episode_return)
+            returns.append(info["episode"]["r"][0])
             term_time_steps.append(t)
             s, _ = env.reset()
-            if t == args.total_steps:
-                # The original driver also samples after a final-step reset.
-                agent.sample_action(normalizer.normalize(to_tensor(s)))
+            st = normalizer.normalize(to_tensor(s))
+            a, _ = agent.sample_action(st)
             episode_num += 1
-    else:
-        st = normalizer.normalize(to_tensor(s))
-        a, _ = agent.sample_action(st)
-        t0 = time.perf_counter()
-        for t in range(1, args.total_steps + 1):
-            s_prime, r, terminated, truncated, info = env.step(int(a))
-            st_prime = normalizer.normalize(to_tensor(s_prime))
-            r_scaled = scaler.scale(float(r), terminated, truncated)
-            if terminated or truncated:
-                a_prime, nongreedy = None, False
-            else:
-                a_prime, nongreedy = agent.sample_action(st_prime)
-            agent.update_params(st, a, r_scaled, st_prime, terminated, truncated, nongreedy)
-            if terminated or truncated:
-                if args.debug:
-                    print(f"Episodic Return: {info['episode']['r'][0]}, Time Step {t}, "
-                          f"Episode Number {episode_num}, Epsilon {agent.epsilon()}")
-                returns.append(info["episode"]["r"][0])
-                term_time_steps.append(t)
-                s, _ = env.reset()
-                st = normalizer.normalize(to_tensor(s))
-                a, _ = agent.sample_action(st)
-                episode_num += 1
-            else:
-                st = st_prime
-                a = a_prime
+        else:
+            st = st_prime
+            a = a_prime
     dt = time.perf_counter() - t0
     env.close()
 
@@ -150,5 +122,4 @@ if __name__ == "__main__":
     parser.add_argument("--agent_seed", type=int, default=0)
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--render", action="store_true")
-    parser.add_argument("--native", action="store_true", help="Run headless CartPole-v1 steps in C++")
     main(parser.parse_args())
