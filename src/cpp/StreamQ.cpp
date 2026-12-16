@@ -136,7 +136,7 @@ double StreamQ::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor&
 
     if (s.shape.size() != 1 || s.shape[0] != this->nObs)
     {
-        throw std::invalid_argument("Linear::Forward: input must be 1-D of size in_features");
+        throw std::invalid_argument("StreamQ::UpdateParams: s must be 1-D of size n_obs");
     }
     // Action selection usually left the successor in the forward cache.
     // Run the predecessor last so its activations are still live for backward.

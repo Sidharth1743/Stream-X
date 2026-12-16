@@ -6,6 +6,7 @@
 #include "SparseInit.h"
 #include "ObsRewardTransforms.h"
 #include "StreamQ.h"
+#include "StreamSARSA.h"
 
 namespace py = pybind11;
 using namespace streamx;
@@ -269,5 +270,34 @@ PYBIND11_MODULE(streamx_core, m)
         .def("flat_params", &StreamQ::FlatParams,
              "Flat parameter snapshot [lin1.w, lin1.b, lin2.w, lin2.b, head.w, head.b]")
         .def("set_flat_params", &StreamQ::SetFlatParams,
+             "Overwrite all parameters from a flat snapshot", py::arg("values"));
+
+    // ---- Stream-SARSA agent (Stage 8) ----
+    py::class_<StreamSARSA>(m, "StreamSARSA")
+        .def(py::init<int64_t, int64_t, int64_t, double, double, double, double,
+                      double, double, double, int64_t, double, std::optional<uint64_t>>(),
+             "Stream-SARSA agent (stream_sarsa.py dense variant): sparse-initialized MLP tower, "
+             "StreamingOptimizer, linear epsilon schedule. On-policy target delta = "
+             "r + gamma*q(s')[a']*done_mask - q(s)[a]; trace reset only on termination/truncation. "
+             "seed omitted = random.",
+             py::arg("n_obs"), py::arg("n_actions"), py::arg("hidden_size") = 128,
+             py::arg("lr") = 3e-4, py::arg("gamma") = 0.99, py::arg("lamda") = 0.8,
+             py::arg("beta") = 0.99995, py::arg("epsilon_target") = 0.01,
+             py::arg("epsilon_start") = 1.0, py::arg("exploration_fraction") = 0.2,
+             py::arg("total_steps") = 500000, py::arg("target_sparsity") = 0.95,
+             py::arg("seed") = std::nullopt)
+        .def("q", &StreamSARSA::Q, "Action values for a state", py::arg("s"))
+        .def("sample_action", &StreamSARSA::SampleAction,
+             "Epsilon-greedy action", py::arg("s"))
+        .def("update_params", &StreamSARSA::UpdateParams,
+             "One learning step; returns delta",
+             py::arg("s"), py::arg("a"), py::arg("r"), py::arg("s_prime"), py::arg("a_prime"),
+             py::arg("terminated"), py::arg("truncated"))
+        .def("epsilon", &StreamSARSA::Epsilon, "Current epsilon")
+        .def("time_step", &StreamSARSA::TimeStep, "Number of sample_action calls so far")
+        .def("n_actions", &StreamSARSA::NActions, "Number of actions")
+        .def("flat_params", &StreamSARSA::FlatParams,
+             "Flat parameter snapshot [lin1.w, lin1.b, lin2.w, lin2.b, head.w, head.b]")
+        .def("set_flat_params", &StreamSARSA::SetFlatParams,
              "Overwrite all parameters from a flat snapshot", py::arg("values"));
 }

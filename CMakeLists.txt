@@ -28,6 +28,7 @@ add_library(streamx_cpp STATIC
         src/cpp/SparseInit.cpp
         src/cpp/ObsRewardTransforms.cpp
         src/cpp/StreamQ.cpp
+        src/cpp/StreamSARSA.cpp
 )
 target_include_directories(streamx_cpp PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp

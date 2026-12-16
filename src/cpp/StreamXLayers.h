@@ -62,6 +62,7 @@ public:
 class Linear
 {
     friend class StreamQ;
+    friend class StreamSARSA;
     friend class StreamingOptimizer;
 
     static constexpr int64_t packedRows = 16;
@@ -156,6 +157,7 @@ private:
 class LayerNorm
 {
     friend class StreamQ;
+    friend class StreamSARSA;
 
 public:
     explicit LayerNorm(double epsInit = 1e-5);
@@ -180,6 +182,7 @@ private:
 class LeakyReLU
 {
     friend class StreamQ;
+    friend class StreamSARSA;
 
 public:
     explicit LeakyReLU(double negativeSlopeInit = 0.01);

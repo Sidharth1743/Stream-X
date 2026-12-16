@@ -68,6 +68,7 @@ public:
 
 private:
     friend class StreamQ;
+    friend class StreamSARSA;
     void BackwardAndStepLinear(Linear& layer, const Tensor& gradOutput, size_t paramIndex,
                                double delta, bool reset);
     void StepExcept(double delta, bool reset, const Linear* updatedLayer);
