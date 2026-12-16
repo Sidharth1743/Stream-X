@@ -32,56 +32,8 @@ uv pip install .
 python examples/demo.py
 ```
 
-## Conversion stages
-
-| Stage | Component                                                                                                     | Status                                                                               |
-| ----- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 1     | Understand both codebases                                                                                     | done                                                                                 |
-| 2     | Repo skeleton (this)                                                                                          | done                                                                                 |
-| 3     | Layers: Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten (manual backward, float64-only) | **done — parity vs torch at machine precision**                                      |
-| 4     | StreamingOptimizer (+ BoundedOptimizer)                                                                       | **done — parity vs optimizer.py, bit-exact states**                                  |
-| 5     | sparse_init (ERK)                                                                                             | **done — allocation matches exactly, value distributions verified**                  |
-| 6     | NormalizeObservation / ScaleReward                                                                            | **done — exact vs float64 reference formulas, float32 reference within noise**       |
-| 7     | **Stream-Q end-to-end (CartPole)**                                                                            | **done — 3000-step parity at 1e-16; AVX2-packed + fused build verified; multi-env SPS gains +23–39%** |
-| 8     | Stream-SARSA                                                                                                  | pending                                                                              |
-| 9     | Stream-TD                                                                                                     | pending                                                                              |
-| 10    | Stream-AC discrete                                                                                            | pending                                                                              |
-| 11    | Stream-AC continuous                                                                                          | pending                                                                              |
-| 12    | Stream-RAC                                                                                                    | pending                                                                              |
-| 13    | MinAtar variants                                                                                              | pending                                                                              |
-| 14    | Atari variant (float64)                                                                                       | pending                                                                              |
-| 15    | Drivers + pickle output compatibility + compare_prediction                                                    | pending                                                                              |
-
-Each stage is converted one at a time and validated against the Python
-reference before moving on.
-
-## Parity & performance (Stage 7)
-
-Test suites in `tests/` (run with the streaming-drl venv python, passing
-`--streamx_site .../.venv/lib/python3.11/site-packages` and, where needed,
-`--ref_repo .../streaming-drl`):
-
-- `parity_layers.py` — every layer fwd/bwd vs torch autograd, both reference towers
-- `parity_optimizer.py` — optimizers vs `optimizer.py`, bit-exact states
-- `parity_sparse_init.py` — ERK allocation exact, distributions verified
-- `parity_transforms.py` — obs/reward transforms exact
-- `parity_stream_q.py` — 3000-step agent parity (q, delta, params ~1e-16)
-
-SPS, best of 3, 5000 steps (float64 core, gymnasium python loop via
-`examples/run_stream_q_cartpole.py`):
-
-| env | pre-optimization | optimized | gain |
-|---|---|---|---|
-| CartPole-v1 | 15,171 | 21,148 | +39% |
-| CartPole-v0 | 15,015 | 19,762 | +32% |
-| MountainCar-v0 | 14,813 | 20,364 | +37% |
-| Acrobot-v1 | 8,938 | 11,022 | +23% |
-
-Agent-only throughput is ~27–30k SPS and flat across observation dims 2–8.
-The gains are general (agent-side packed forward + fused backward + forward
-memoization), not specific to one environment.
-
 ## License
 
-Distributed under the same terms as the upstream streaming-drl repository
-(CC BY-NC 4.0).
+Distributed under the Apache License 2.0. See `LICENSE` for details.
+Note: the upstream streaming-drl repository is distributed under
+CC BY-NC 4.0; this C++ conversion is an independent re-implementation.
