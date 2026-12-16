@@ -12,6 +12,10 @@ __pycache__/
 .venv/
 venv/
 
+# Experiment output (reference-format pickle dirs)
+data_stream_*/
+data_prediction_*/
+
 # Editors / OS
 .vscode/
 .idea/
