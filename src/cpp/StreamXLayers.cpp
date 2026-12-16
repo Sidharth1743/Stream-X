@@ -21,6 +21,9 @@
 #include <cmath>
 #include <stdexcept>
 #include <utility>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 namespace streamx
 {
@@ -89,13 +92,78 @@ Linear::Linear(int64_t inFeaturesInit, int64_t outFeaturesInit)
     this->biasGrad.Resize({this->outFeatures});
 }
 
+size_t Linear::WeightIndex(int64_t row, int64_t column) const
+{
+    if (this->packed)
+    {
+        return static_cast<size_t>((row / packedRows * this->inFeatures + column) * packedRows
+                                   + row % packedRows);
+    }
+    return static_cast<size_t>(row * this->inFeatures + column);
+}
+
+void Linear::PackWeights()
+{
+#if defined(__AVX2__)
+    if (this->packed || this->outFeatures % packedRows != 0 || this->inFeatures % 4 != 0)
+    {
+        return;
+    }
+    const std::vector<double> rowMajor = this->weight.values;
+    this->packed = true;
+    this->SetWeight(rowMajor);
+#endif
+}
+
+#if defined(__AVX2__)
+void Linear::ForwardPacked(const double* inputValues, double* outputValues) const
+{
+    const double* weights = this->weight.values.data();
+    const double* biases = this->bias.values.data();
+    for (int64_t row = 0; row < this->outFeatures; row += packedRows)
+    {
+        __m256d sum0 = _mm256_loadu_pd(biases + row);
+        __m256d sum1 = _mm256_loadu_pd(biases + row + 4);
+        __m256d sum2 = _mm256_loadu_pd(biases + row + 8);
+        __m256d sum3 = _mm256_loadu_pd(biases + row + 12);
+        // Each lane is a separate output. Add its terms in input-column order.
+        for (int64_t column = 0; column < this->inFeatures; ++column)
+        {
+            const __m256d x = _mm256_set1_pd(inputValues[column]);
+            sum0 = _mm256_add_pd(sum0, _mm256_mul_pd(_mm256_loadu_pd(weights), x));
+            sum1 = _mm256_add_pd(sum1, _mm256_mul_pd(_mm256_loadu_pd(weights + 4), x));
+            sum2 = _mm256_add_pd(sum2, _mm256_mul_pd(_mm256_loadu_pd(weights + 8), x));
+            sum3 = _mm256_add_pd(sum3, _mm256_mul_pd(_mm256_loadu_pd(weights + 12), x));
+            weights += packedRows;
+        }
+        _mm256_storeu_pd(outputValues + row, sum0);
+        _mm256_storeu_pd(outputValues + row + 4, sum1);
+        _mm256_storeu_pd(outputValues + row + 8, sum2);
+        _mm256_storeu_pd(outputValues + row + 12, sum3);
+    }
+}
+
+#endif
+
 void Linear::SetWeight(const std::vector<double>& weightInit)
 {
     if (static_cast<int64_t>(weightInit.size()) != NumelOf(this->weight.shape))
     {
         throw std::invalid_argument("Linear::SetWeight: wrong size");
     }
-    this->weight.values = weightInit;
+    if (!this->packed)
+    {
+        this->weight.values = weightInit;
+        return;
+    }
+    for (int64_t row = 0; row < this->outFeatures; ++row)
+    {
+        for (int64_t column = 0; column < this->inFeatures; ++column)
+        {
+            this->weight.values[this->WeightIndex(row, column)] =
+                weightInit[static_cast<size_t>(row * this->inFeatures + column)];
+        }
+    }
 }
 
 void Linear::SetBias(const std::vector<double>& biasInit)
@@ -109,7 +177,20 @@ void Linear::SetBias(const std::vector<double>& biasInit)
 
 std::vector<double> Linear::Weight() const
 {
-    return this->weight.values;
+    if (!this->packed)
+    {
+        return this->weight.values;
+    }
+    std::vector<double> rowMajor(this->weight.values.size());
+    for (int64_t row = 0; row < this->outFeatures; ++row)
+    {
+        for (int64_t column = 0; column < this->inFeatures; ++column)
+        {
+            rowMajor[static_cast<size_t>(row * this->inFeatures + column)] =
+                this->weight.values[this->WeightIndex(row, column)];
+        }
+    }
+    return rowMajor;
 }
 
 std::vector<double> Linear::Bias() const
@@ -140,12 +221,22 @@ void Linear::Forward(const Tensor& inputInit)
         throw std::invalid_argument("Linear::Forward: input must be 1-D of size in_features");
     }
     this->input = inputInit;
-    this->output.Resize({this->outFeatures});
+    if (this->output.shape.empty())
+    {
+        this->output.Resize({this->outFeatures});
+    }
 
     const double* x = this->input.values.data();
     const double* w = this->weight.values.data();
     const double* b = this->bias.values.data();
     double* y = this->output.values.data();
+#if defined(__AVX2__)
+    if (this->packed)
+    {
+        this->ForwardPacked(x, y);
+        return;
+    }
+#endif
     for (int64_t o = 0; o < this->outFeatures; o++)
     {
         double acc = b[o];
@@ -168,7 +259,14 @@ void Linear::Backward(const Tensor& gradOutput)
     {
         throw std::logic_error("Linear::Backward called before Forward");
     }
-    this->inputGrad.Resize(this->input.shape);
+    if (this->inputGrad.shape.empty())
+    {
+        this->inputGrad.Resize({this->inFeatures});
+    }
+    else
+    {
+        this->inputGrad.Zero();
+    }
 
     const double* dy = gradOutput.values.data();
     const double* x = this->input.values.data();
@@ -443,7 +541,8 @@ void LayerNorm::Forward(const Tensor& inputInit)
         throw std::invalid_argument("LayerNorm::Forward: empty input");
     }
     this->input = inputInit;
-    this->output.Resize(this->input.shape);
+    this->output.shape = this->input.shape;
+    this->output.values.resize(static_cast<size_t>(n));
 
     double sum = 0.0;
     for (int64_t i = 0; i < n; i++)
@@ -478,7 +577,8 @@ void LayerNorm::Backward(const Tensor& gradOutput)
         throw std::logic_error("LayerNorm::Backward called before Forward");
     }
     const int64_t n = this->input.Numel();
-    this->inputGrad.Resize(this->input.shape);
+    this->inputGrad.shape = this->input.shape;
+    this->inputGrad.values.resize(static_cast<size_t>(n));
 
     const double* x = this->input.values.data();
     const double* dy = gradOutput.values.data();
@@ -528,8 +628,9 @@ void LeakyReLU::ZeroGrad()
 void LeakyReLU::Forward(const Tensor& inputInit)
 {
     this->input = inputInit;
-    this->output.Resize(this->input.shape);
     const int64_t n = this->input.Numel();
+    this->output.shape = this->input.shape;
+    this->output.values.resize(static_cast<size_t>(n));
     const double* x = this->input.values.data();
     double* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
@@ -545,7 +646,8 @@ void LeakyReLU::Backward(const Tensor& gradOutput)
         throw std::invalid_argument("LeakyReLU::Backward: grad_output shape does not match output");
     }
     const int64_t n = this->input.Numel();
-    this->inputGrad.Resize(this->input.shape);
+    this->inputGrad.shape = this->input.shape;
+    this->inputGrad.values.resize(static_cast<size_t>(n));
     const double* x = this->input.values.data();
     const double* dy = gradOutput.values.data();
     double* dx = this->inputGrad.values.data();

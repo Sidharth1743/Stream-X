@@ -67,6 +67,11 @@ public:
     int64_t NumParams() const;
 
 private:
+    friend class StreamQ;
+    void BackwardAndStepLinear(Linear& layer, const Tensor& gradOutput, size_t paramIndex,
+                               double delta, bool reset);
+    void StepExcept(double delta, bool reset, const Linear* updatedLayer);
+
     struct ParamState
     {
         Tensor* values; // registered parameter tensor (owned by its layer)

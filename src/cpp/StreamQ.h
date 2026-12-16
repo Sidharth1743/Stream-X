@@ -67,7 +67,7 @@ public:
     void SetFlatParams(const std::vector<double>& valuesInit);
 
 private:
-    void Forward(const Tensor& s);
+    const Tensor& Forward(const Tensor& s);
 
     int64_t nObs;
     int64_t nActions;
@@ -87,6 +87,8 @@ private:
     LayerNorm ln2;
     LeakyReLU act1;
     LeakyReLU act2;
+    bool forwardValid = false;
+    Tensor gradHead;
     StreamingOptimizer optimizer;
     std::mt19937_64 rng;
 };

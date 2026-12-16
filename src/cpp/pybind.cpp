@@ -1,5 +1,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include <array>
+#include <cmath>
 #include "Version.h"
 #include "StreamXLayers.h"
 #include "StreamingOptimizer.h"
@@ -15,6 +17,66 @@ using namespace streamx;
 
 namespace
 {
+// Gymnasium CartPole-v1's default Euler integrator. Keep the hidden
+// state in double and round only the observations returned to the agent.
+bool StepCartPole(std::array<double, 4>& state, int64_t action)
+{
+    auto [x, xDot, theta, thetaDot] = state;
+    constexpr double tau = 0.02;
+    constexpr double mass = 1.1;
+    constexpr double poleMass = 0.1;
+    constexpr double halfLength = 0.5;
+    constexpr double poleMassLength = poleMass * halfLength;
+    constexpr double thetaLimit = 12.0 * 2.0 * 3.14159265358979323846 / 360.0;
+    const double force = action == 1 ? 10.0 : -10.0;
+    const double cosTheta = std::cos(theta);
+    const double sinTheta = std::sin(theta);
+    // NumPy's scalar power calls libm. Keep pow rather than folding it to
+    // multiplication, which can round differently.
+    static const volatile double square = 2.0;
+    const double temp = (force + poleMassLength * std::pow(thetaDot, square) * sinTheta) / mass;
+    const double thetaAcc = (9.8 * sinTheta - cosTheta * temp)
+        / (halfLength * (4.0 / 3.0 - poleMass * std::pow(cosTheta, square) / mass));
+    const double xAcc = temp - poleMassLength * thetaAcc * cosTheta / mass;
+    state = {x + tau * xDot, xDot + tau * xAcc, theta + tau * thetaDot, thetaDot + tau * thetaAcc};
+    return state[0] < -2.4 || state[0] > 2.4 || state[2] < -thetaLimit || state[2] > thetaLimit;
+}
+
+std::pair<int64_t, bool> RunCartPoleEpisode(StreamQ& agent, NormalizeObservation& normalizer,
+                                            ScaleReward& scaler, std::array<double, 4> state,
+                                            int64_t remainingSteps)
+{
+    Tensor raw({4});
+    auto normalize = [&]
+    {
+        for (size_t i = 0; i < state.size(); ++i)
+        {
+            raw.values[i] = static_cast<float>(state[i]);
+        }
+        return normalizer.Normalize(raw);
+    };
+    Tensor obs = normalize();
+    int64_t action = agent.SampleAction(obs).first;
+    for (int64_t t = 1; t <= remainingSteps; ++t)
+    {
+        const bool terminated = StepCartPole(state, action);
+        const bool truncated = t == 1000;
+        const bool done = terminated || truncated;
+        Tensor nextObs = normalize();
+        const double reward = scaler.Scale(1.0, terminated, truncated);
+        const auto [nextAction, nongreedy] = done ? std::pair<int64_t, bool>{-1, false}
+                                                  : agent.SampleAction(nextObs);
+        agent.UpdateParams(obs, action, reward, nextObs, terminated, truncated, nongreedy);
+        if (done)
+        {
+            return {t, true};
+        }
+        obs = std::move(nextObs);
+        action = nextAction;
+    }
+    return {remainingSteps, false};
+}
+
 void BindTensor(py::module_& m, const char* name)
 {
     py::class_<Tensor>(m, name)
@@ -242,6 +304,8 @@ PYBIND11_MODULE(streamx_core, m)
         .def("var", &ScaleReward::Var, "Current return-trace variance")
         .def("mean", &ScaleReward::Mean, "Current return-trace mean")
         .def("count", &ScaleReward::Count, "Number of updates so far");
+
+    m.def("_run_cartpole_episode", &RunCartPoleEpisode);
 
     // ---- Stream-Q agent (Stage 7) ----
     py::class_<StreamQ>(m, "StreamQ")

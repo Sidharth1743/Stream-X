@@ -5,6 +5,7 @@
 
 #include "StreamQ.h"
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 
 namespace streamx
@@ -59,26 +60,37 @@ StreamQ::StreamQ(int64_t nObsInit, int64_t nActionsInit, int64_t hiddenSizeInit,
     // sparse_init(self.modules(), target_sparsity=sparsity) in the reference.
     SparseInit({&this->lin1, &this->lin2, &this->head}, {}, targetSparsityInit, "uniform", seedInit);
 
+    this->lin2.PackWeights();
     this->optimizer.AddLayer(&this->lin1);
     this->optimizer.AddLayer(&this->lin2);
     this->optimizer.AddLayer(&this->head);
+    this->gradHead.Resize({this->nActions});
 }
 
-void StreamQ::Forward(const Tensor& s)
+const Tensor& StreamQ::Forward(const Tensor& s)
 {
+    const Tensor& input = this->lin1.input;
+    // Compare representations to distinguish signed zeros and NaN payloads.
+    if (this->forwardValid && input.shape == s.shape && input.values.size() == s.values.size()
+        && std::memcmp(input.values.data(), s.values.data(), s.values.size() * sizeof(double)) == 0)
+    {
+        return this->head.output;
+    }
+    this->forwardValid = false;
     this->lin1.Forward(s);
-    this->ln1.Forward(this->lin1.Output());
-    this->act1.Forward(this->ln1.Output());
-    this->lin2.Forward(this->act1.Output());
-    this->ln2.Forward(this->lin2.Output());
-    this->act2.Forward(this->ln2.Output());
-    this->head.Forward(this->act2.Output());
+    this->ln1.Forward(this->lin1.output);
+    this->act1.Forward(this->ln1.output);
+    this->lin2.Forward(this->act1.output);
+    this->ln2.Forward(this->lin2.output);
+    this->act2.Forward(this->ln2.output);
+    this->head.Forward(this->act2.output);
+    this->forwardValid = true;
+    return this->head.output;
 }
 
 Tensor StreamQ::Q(const Tensor& s)
 {
-    this->Forward(s);
-    return this->head.Output();
+    return this->Forward(s);
 }
 
 std::pair<int64_t, bool> StreamQ::SampleAction(const Tensor& s)
@@ -96,7 +108,7 @@ std::pair<int64_t, bool> StreamQ::SampleAction(const Tensor& s)
         this->epsilon = this->epsilonTarget;
     }
 
-    const Tensor qValues = this->Q(s);
+    const Tensor& qValues = this->Forward(s);
     const int64_t greedyAction = ArgmaxOf(qValues.values);
     std::uniform_real_distribution<double> uniform(0.0, 1.0);
     if (uniform(this->rng) < this->epsilon)
@@ -122,35 +134,53 @@ double StreamQ::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor&
     const bool reset = terminated || truncated || isNongreedy;
     const double doneMask = terminated ? 0.0 : 1.0;
 
-    this->Forward(s);
-    const Tensor qS = this->head.Output();
-    this->Forward(sPrime);
-    const Tensor qSPrime = this->head.Output();
+    if (s.shape.size() != 1 || s.shape[0] != this->nObs)
+    {
+        throw std::invalid_argument("Linear::Forward: input must be 1-D of size in_features");
+    }
+    // Action selection usually left the successor in the forward cache.
+    // Run the predecessor last so its activations are still live for backward.
+    const Tensor& qSPrime = this->Forward(sPrime);
 
     double maxQSPrime = qSPrime.values[0];
     for (int64_t i = 1; i < this->nActions; i++)
     {
         maxQSPrime = std::max(maxQSPrime, qSPrime.values[static_cast<size_t>(i)]);
     }
-    const double qSa = qS.values[static_cast<size_t>(a)];
+    const double qSa = this->Forward(s).values[static_cast<size_t>(a)];
     const double tdTarget = r + this->gamma * maxQSPrime * doneMask;
     const double delta = tdTarget - qSa;
 
-    // The layers cache a single forward pass, and sPrime's forward above
-    // overwrote s's activations - rebuild s's pass so the backward chain
-    // (below) flows through the s graph, exactly like autograd does.
-    this->Forward(s);
-    this->optimizer.ZeroGrad();
-    Tensor gradHead({this->nActions});
-    gradHead.values[static_cast<size_t>(a)] = 1.0;
-    this->head.Backward(gradHead);
-    this->act2.Backward(this->head.InputGrad());
-    this->ln2.Backward(this->act2.InputGrad());
-    this->lin2.Backward(this->ln2.InputGrad());
-    this->act1.Backward(this->lin2.InputGrad());
-    this->ln1.Backward(this->act1.InputGrad());
-    this->lin1.Backward(this->ln1.InputGrad());
-    this->optimizer.Step(delta, reset);
+    this->lin1.ZeroGrad();
+    this->head.ZeroGrad();
+    if (!this->lin2.packed)
+    {
+        this->lin2.ZeroGrad();
+    }
+    this->gradHead.values[static_cast<size_t>(a)] = 1.0;
+    this->head.Backward(this->gradHead);
+    this->gradHead.values[static_cast<size_t>(a)] = 0.0;
+    this->act2.Backward(this->head.inputGrad);
+    this->ln2.Backward(this->act2.inputGrad);
+    const Linear* updatedLayer = nullptr;
+#if defined(__AVX2__)
+    if (this->lin2.packed)
+    {
+        // lin2's weights are the third optimizer parameter, after lin1's
+        // weights and biases.
+        this->optimizer.BackwardAndStepLinear(this->lin2, this->ln2.inputGrad, 2, delta, reset);
+        updatedLayer = &this->lin2;
+    }
+    else
+#endif
+    {
+        this->lin2.Backward(this->ln2.inputGrad);
+    }
+    this->act1.Backward(this->lin2.inputGrad);
+    this->ln1.Backward(this->act1.inputGrad);
+    this->lin1.Backward(this->ln1.inputGrad);
+    this->forwardValid = false;
+    this->optimizer.StepExcept(delta, reset, updatedLayer);
     return delta;
 }
 
@@ -172,32 +202,37 @@ int64_t StreamQ::NActions() const
 std::vector<double> StreamQ::FlatParams()
 {
     std::vector<double> flat;
-    flat.reserve(4 * 1024);
-    for (const Tensor* t : {this->lin1.WeightTensor(), this->lin1.BiasTensor(),
-                            this->lin2.WeightTensor(), this->lin2.BiasTensor(),
-                            this->head.WeightTensor(), this->head.BiasTensor()})
+    for (const Linear* layer : {&this->lin1, &this->lin2, &this->head})
     {
-        flat.insert(flat.end(), t->values.begin(), t->values.end());
+        const auto weight = layer->Weight();
+        flat.insert(flat.end(), weight.begin(), weight.end());
+        flat.insert(flat.end(), layer->bias.values.begin(), layer->bias.values.end());
     }
     return flat;
 }
 
 void StreamQ::SetFlatParams(const std::vector<double>& valuesInit)
 {
+    this->forwardValid = false;
     size_t offset = 0;
-    for (Tensor* t : {this->lin1.WeightTensor(), this->lin1.BiasTensor(),
-                      this->lin2.WeightTensor(), this->lin2.BiasTensor(),
-                      this->head.WeightTensor(), this->head.BiasTensor()})
+    for (Linear* layer : {&this->lin1, &this->lin2, &this->head})
     {
-        const size_t n = static_cast<size_t>(t->Numel());
-        if (offset + n > valuesInit.size())
+        const size_t nWeights = layer->weight.values.size();
+        if (offset + nWeights > valuesInit.size())
         {
             throw std::invalid_argument("SetFlatParams: values too small");
         }
-        std::copy(valuesInit.begin() + static_cast<std::ptrdiff_t>(offset),
-                  valuesInit.begin() + static_cast<std::ptrdiff_t>(offset + n),
-                  t->values.begin());
-        offset += n;
+        layer->SetWeight({valuesInit.begin() + static_cast<std::ptrdiff_t>(offset),
+                          valuesInit.begin() + static_cast<std::ptrdiff_t>(offset + nWeights)});
+        offset += nWeights;
+        const size_t nBiases = layer->bias.values.size();
+        if (offset + nBiases > valuesInit.size())
+        {
+            throw std::invalid_argument("SetFlatParams: values too small");
+        }
+        std::copy_n(valuesInit.begin() + static_cast<std::ptrdiff_t>(offset), nBiases,
+                    layer->bias.values.begin());
+        offset += nBiases;
     }
     if (offset != valuesInit.size())
     {

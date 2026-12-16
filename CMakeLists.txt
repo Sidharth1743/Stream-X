@@ -32,7 +32,11 @@ add_library(streamx_cpp STATIC
 target_include_directories(streamx_cpp PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp
 )
-target_compile_options(streamx_cpp PRIVATE -O3)
+target_compile_options(streamx_cpp PRIVATE -O3 -ffp-contract=off)
+option(STREAMX_NATIVE "Tune the core for the local CPU" OFF)
+if(STREAMX_NATIVE)
+    target_compile_options(streamx_cpp PRIVATE -march=native)
+endif()
 
 # Python extension module (top-level: import streamx_core)
 pybind11_add_module(streamx_core
@@ -40,6 +44,7 @@ pybind11_add_module(streamx_core
 )
 
 target_link_libraries(streamx_core PRIVATE streamx_cpp)
+target_compile_options(streamx_core PRIVATE -ffp-contract=off)
 
 # Let scikit-build-core place the extension correctly inside the wheel
 # (use SKBUILD_PLATLIB_DIR instead of Python_SITEARCH)

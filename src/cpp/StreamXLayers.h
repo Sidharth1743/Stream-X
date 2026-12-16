@@ -31,6 +31,7 @@
 #ifndef STREAMX_LAYERS_H
 #define STREAMX_LAYERS_H
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -60,6 +61,15 @@ public:
 // matching torch.nn.Linear. Input/output are 1-D ({in_features}/{out_features}).
 class Linear
 {
+    friend class StreamQ;
+    friend class StreamingOptimizer;
+
+    static constexpr int64_t packedRows = 16;
+    bool packed = false;
+    void PackWeights();
+    size_t WeightIndex(int64_t row, int64_t column) const;
+    void ForwardPacked(const double* input, double* output) const;
+
 public:
     Linear(int64_t inFeaturesInit, int64_t outFeaturesInit);
 
@@ -145,6 +155,8 @@ private:
 // Matches torch defaults: biased variance, eps = 1e-5.
 class LayerNorm
 {
+    friend class StreamQ;
+
 public:
     explicit LayerNorm(double epsInit = 1e-5);
 
@@ -167,6 +179,8 @@ private:
 // slope branch, exactly like ATen).
 class LeakyReLU
 {
+    friend class StreamQ;
+
 public:
     explicit LeakyReLU(double negativeSlopeInit = 0.01);
 

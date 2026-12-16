@@ -6,6 +6,9 @@
 #include "StreamingOptimizer.h"
 #include <cmath>
 #include <stdexcept>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 namespace streamx
 {
@@ -62,11 +65,21 @@ void StreamingOptimizer::ZeroGrad()
 
 void StreamingOptimizer::Step(double deltaInit, bool reset)
 {
+    this->StepExcept(deltaInit, reset, nullptr);
+}
+
+void StreamingOptimizer::StepExcept(double deltaInit, bool reset, const Linear* updatedLayer)
+{
     const double traceDecay = this->gamma * this->lamda;
     const double stepSize = this->lr * deltaInit;
     const double absDelta = std::abs(deltaInit);
+    const Tensor* updatedWeights = updatedLayer ? &updatedLayer->weight : nullptr;
     for (ParamState& p : this->params)
     {
+        if (p.values == updatedWeights)
+        {
+            continue;
+        }
         const int64_t n = p.values->Numel();
         double* values = p.values->values.data();
         const double* grad = p.grads->values.data();
@@ -86,6 +99,90 @@ void StreamingOptimizer::Step(double deltaInit, bool reset)
         }
     }
 }
+
+#if defined(__AVX2__)
+void StreamingOptimizer::BackwardAndStepLinear(Linear& layer, const Tensor& gradOutput, size_t paramIndex,
+                                                double delta, bool reset)
+{
+    if (layer.inputGrad.shape.empty())
+    {
+        layer.inputGrad.Resize({layer.inFeatures});
+    }
+    else
+    {
+        layer.inputGrad.Zero();
+    }
+    double* inputGradient = layer.inputGrad.values.data();
+    const double* x = layer.input.values.data();
+    double* weights = layer.weight.values.data();
+    double* trace = this->params[paramIndex].trace.values.data();
+    double* maxV = this->params[paramIndex].maxV.values.data();
+    constexpr int64_t packedRows = Linear::packedRows;
+    const __m256d decay = _mm256_set1_pd(this->gamma * this->lamda);
+    const __m256d stepSize = _mm256_set1_pd(this->lr * delta);
+    const __m256d absDelta = _mm256_set1_pd(std::abs(delta));
+    const __m256d beta = _mm256_set1_pd(this->beta);
+    const __m256d eps = _mm256_set1_pd(this->eps);
+    const __m256d absMask = _mm256_castsi256_pd(_mm256_set1_epi64x(0x7fffffffffffffffLL));
+    const __m256d zero = _mm256_setzero_pd();
+
+    for (int64_t row = 0; row < layer.outFeatures; row += packedRows)
+    {
+        for (int64_t column = 0; column < layer.inFeatures; column += 4)
+        {
+            __m256d dx = _mm256_loadu_pd(inputGradient + column);
+            for (int64_t lane = 0; lane < packedRows; lane += 4)
+            {
+                const __m256d dy = _mm256_loadu_pd(gradOutput.values.data() + row + lane);
+                const int64_t offset = column * packedRows + lane;
+                double* w = weights + offset;
+                const __m256d p0 = _mm256_mul_pd(_mm256_loadu_pd(w), dy);
+                const __m256d p1 = _mm256_mul_pd(_mm256_loadu_pd(w + packedRows), dy);
+                const __m256d p2 = _mm256_mul_pd(_mm256_loadu_pd(w + 2 * packedRows), dy);
+                const __m256d p3 = _mm256_mul_pd(_mm256_loadu_pd(w + 3 * packedRows), dy);
+
+                // Transpose four contributions so a vector contains adjacent
+                // input gradients. Accumulate in the original output-row order.
+                const __m256d lo01 = _mm256_unpacklo_pd(p0, p1);
+                const __m256d hi01 = _mm256_unpackhi_pd(p0, p1);
+                const __m256d lo23 = _mm256_unpacklo_pd(p2, p3);
+                const __m256d hi23 = _mm256_unpackhi_pd(p2, p3);
+                dx = _mm256_add_pd(dx, _mm256_permute2f128_pd(lo01, lo23, 0x20));
+                dx = _mm256_add_pd(dx, _mm256_permute2f128_pd(hi01, hi23, 0x20));
+                dx = _mm256_add_pd(dx, _mm256_permute2f128_pd(lo01, lo23, 0x31));
+                dx = _mm256_add_pd(dx, _mm256_permute2f128_pd(hi01, hi23, 0x31));
+
+                // The old weights have contributed to dx and can now be
+                // updated. These gradient accumulators start at +0 per step.
+                for (int64_t i = 0; i < 4; ++i)
+                {
+                    const int64_t index = offset + i * packedRows;
+                    const __m256d grad = _mm256_add_pd(zero, _mm256_mul_pd(dy, _mm256_set1_pd(x[column + i])));
+                    const __m256d e = _mm256_add_pd(_mm256_mul_pd(_mm256_loadu_pd(trace + index), decay), grad);
+                    const __m256d candidate = _mm256_mul_pd(_mm256_and_pd(e, absMask), absDelta);
+                    const __m256d grown = _mm256_mul_pd(_mm256_loadu_pd(maxV + index), beta);
+                    // maxpd returns its second operand on a tie or unordered compare.
+                    const __m256d max = _mm256_max_pd(grown, candidate);
+                    const __m256d update = _mm256_div_pd(_mm256_mul_pd(stepSize, e), _mm256_add_pd(max, eps));
+                    _mm256_storeu_pd(weights + index, _mm256_add_pd(_mm256_loadu_pd(weights + index), update));
+                    _mm256_storeu_pd(trace + index, reset ? zero : e);
+                    _mm256_storeu_pd(maxV + index, max);
+                }
+            }
+            _mm256_storeu_pd(inputGradient + column, dx);
+        }
+        weights += layer.inFeatures * packedRows;
+        trace += layer.inFeatures * packedRows;
+        maxV += layer.inFeatures * packedRows;
+    }
+    // Bias state is handled by the usual optimizer pass.
+    for (int64_t row = 0; row < layer.outFeatures; ++row)
+    {
+        layer.biasGrad.values[static_cast<size_t>(row)] = 0.0 + gradOutput.values[static_cast<size_t>(row)];
+    }
+}
+
+#endif
 
 void StreamingOptimizer::SetGrad(int64_t index, const std::vector<double>& valuesInit)
 {
