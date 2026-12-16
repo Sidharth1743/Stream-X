@@ -43,9 +43,9 @@ StreamQ::StreamQ(int64_t nObsInit, int64_t nActionsInit, int64_t hiddenSizeInit,
       optimizer(lrInit, gammaInit, lamdaInit, betaInit),
       rng(seedInit.has_value() ? *seedInit : std::random_device{}())
 {
-    if (this->nObs <= 0 || this->nActions <= 1 || this->hiddenSize <= 0)
+    if (this->nObs <= 0 || this->nActions <= 0 || this->hiddenSize <= 0)
     {
-        throw std::invalid_argument("StreamQ: n_obs, hidden_size must be positive and n_actions > 1");
+        throw std::invalid_argument("StreamQ: n_obs, n_actions and hidden_size must be positive");
     }
     if (this->totalSteps <= 0)
     {

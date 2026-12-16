@@ -137,8 +137,29 @@ determinism, and validation.
     --total_steps 5000
 ```
 
-Mirrors `stream_q.py`'s main loop on the C++ agent. Reference point: ~15,000
-SPS vs ~640 SPS for the torch reference (~23x faster).
+Mirrors `stream_q.py`'s main loop on the C++ agent (same wrapping, same loop
+order, same debug prints, same pickle output format — the reference
+`plot.py` works unchanged on C++ runs). Reference point: ~16,000 SPS vs
+~640 SPS for the torch reference (~25x faster).
+
+> Build note: after changing CMakeLists or toolchain/system updates, do a
+> clean rebuild (`rm -rf build && uv pip install --reinstall .`) — a stale
+> incremental CMake cache can silently halve throughput.
+
+## Audit (Stages 2–7)
+
+Full audit against the reference: every component verified logically
+identical, float32 fully eliminated from the core.
+
+| Component | Evidence |
+|---|---|
+| Layers (Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten) | fwd+bwd parity vs torch autograd at ~1e-15, incl. the three exact reference towers |
+| StreamingOptimizer / BoundedOptimizer | 1010 checks: bit-exact params after every step, bit-exact internal state, identical validation messages |
+| sparse_init (ERK) | allocation exact, per-row zero counts / totals / biases identical |
+| Transforms (SampleMeanStd, NormalizeObservation, ScaleReward) | exact vs float64 reference formulas incl. shared-axis stats; float32 reference within noise |
+| StreamQ agent | 3000-step parity: q values, deltas, params at ~1e-16; schedule + is_nongreedy rule unit-tested |
+| Error strings / defaults | grep-audited against the reference — identical |
+| float32 scan | zero non-double floats in the C++ core; driver upcasts gym float32 obs losslessly; remaining float32 exists only inside test harnesses that intentionally emulate the float32 reference |
 
 ## License
 
