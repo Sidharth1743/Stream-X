@@ -1,0 +1,34 @@
+streamx — C++ conversion of the Stream-X streaming deep RL algorithms
+Copyright 2026 the streamx contributors
+
+This project is licensed under the Apache License, Version 2.0 (the
+"License"); you may not use this project's files except in compliance with
+the License. A copy of the License is distributed in the LICENSE file.
+
+-----------------------------------------------------------------------------
+ATTRIBUTION — third-party work this project is derived from
+-----------------------------------------------------------------------------
+
+This project is a C++ re-implementation ("conversion") of algorithms and
+experiments from the reference Python implementation:
+
+  streaming-drl — "Streaming Deep Reinforcement Learning Finally Works"
+  Authors: Mohamed Elsayed, Elena Sorina Lupu, Gautham Vasan,
+           A. Rupam Mahmood (University of Alberta)
+  Source:  https://github.com/mohmdelsayed/streaming-drl
+  License: Creative Commons Attribution-NonCommercial 4.0 International
+           (CC BY-NC 4.0) — https://creativecommons.org/licenses/by-nc/4.0/
+  Paper:   Elsayed, Lupu, Vasan, Mahmood — arXiv:2410.14606 (2026)
+
+This project contains material derived from (converted from) the upstream
+work, and the upstream authors' CC BY-NC 4.0 rights in that material are not
+altered by this project's Apache 2.0 license. Accordingly:
+
+  * This conversion has been modified from the upstream Python
+    implementation (rewritten in C++23 with pybind11 bindings).
+  * The upstream material within this conversion remains subject to
+    CC BY-NC 4.0: recipients must credit the upstream authors, link the
+    CC BY-NC 4.0 license, indicate modifications, and use the work only
+    for noncommercial purposes.
+  * Apache 2.0 applies to this project's original C++/build/test code and
+    does not, and cannot, waive the upstream NonCommercial restriction.

@@ -34,6 +34,13 @@ python examples/demo.py
 
 ## License
 
-Distributed under the Apache License 2.0. See `LICENSE` for details.
-Note: the upstream streaming-drl repository is distributed under
-CC BY-NC 4.0; this C++ conversion is an independent re-implementation.
+This project's original code is licensed under the **Apache License 2.0**
+(see `LICENSE`, `NOTICE`).
+
+It is a C++ conversion of the upstream
+[streaming-drl](https://github.com/mohmdelsayed/streaming-drl) reference
+implementation (Elsayed, Lupu, Vasan, Mahmood — arXiv:2410.14606), whose
+material is licensed **CC BY-NC 4.0**; that license continues to govern the
+upstream-derived material, so use of this conversion remains
+**noncommercial** with attribution to the upstream authors. See `NOTICE`
+for the full attribution and terms.
