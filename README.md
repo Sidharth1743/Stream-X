@@ -48,7 +48,7 @@ python examples/demo.py
 | 4 | StreamingOptimizer (+ BoundedOptimizer) | **done — parity vs optimizer.py, bit-exact states** |
 | 5 | sparse_init (ERK) | **done — allocation matches exactly, value distributions verified** |
 | 6 | NormalizeObservation / ScaleReward | **done — exact vs float64 reference formulas, float32 reference within noise** |
-| 7 | Stream-Q end-to-end (CartPole) | pending |
+| 7 | **Stream-Q end-to-end (CartPole)** | **done — 3000-step parity at 1e-16, ~23× faster than reference (≈15k vs ≈0.6k SPS)** |
 | 8 | Stream-SARSA | pending |
 | 9 | Stream-TD | pending |
 | 10 | Stream-AC discrete | pending |
@@ -114,6 +114,31 @@ are checked against the reference distributions (RNGs differ by design).
 per-frame stats), and `ScaleReward` are compared exactly against float64
 re-implementations of the reference formulas, and within float32 noise
 against the actual reference classes driven through gymnasium Box spaces.
+
+### Stream-Q parity tests (Stage 7)
+
+```bash
+/data/alberta_1_&_2/streaming-drl/.venv/bin/python tests/parity_stream_q.py \
+    --streamx_site /data/alberta_1_&_2/streamx/.venv/lib/python3.11/site-packages \
+    --ref_repo /data/alberta_1_&_2/streaming-drl
+```
+
+Drives the C++ agent and a float64 torch replica of `stream_q.py` with one
+shared decision stream for 3000 steps: per-step q-value parity, delta parity,
+and parameter-snapshot parity (held at machine precision throughout), plus
+unit tests for the epsilon schedule, the is_nongreedy rule, seeded
+determinism, and validation.
+
+### CartPole driver (Stage 7)
+
+```bash
+/data/alberta_1_&_2/streaming-drl/.venv/bin/python examples/run_stream_q_cartpole.py \
+    --streamx_site /data/alberta_1_&_2/streamx/.venv/lib/python3.11/site-packages \
+    --total_steps 5000
+```
+
+Mirrors `stream_q.py`'s main loop on the C++ agent. Reference point: ~15,000
+SPS vs ~640 SPS for the torch reference (~23x faster).
 
 ## License
 

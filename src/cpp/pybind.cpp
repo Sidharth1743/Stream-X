@@ -5,6 +5,7 @@
 #include "StreamingOptimizer.h"
 #include "SparseInit.h"
 #include "ObsRewardTransforms.h"
+#include "StreamQ.h"
 
 namespace py = pybind11;
 using namespace streamx;
@@ -241,4 +242,32 @@ PYBIND11_MODULE(streamx_core, m)
         .def("var", &ScaleReward::Var, "Current return-trace variance")
         .def("mean", &ScaleReward::Mean, "Current return-trace mean")
         .def("count", &ScaleReward::Count, "Number of updates so far");
+
+    // ---- Stream-Q agent (Stage 7) ----
+    py::class_<StreamQ>(m, "StreamQ")
+        .def(py::init<int64_t, int64_t, int64_t, double, double, double, double,
+                      double, double, double, int64_t, double, std::optional<uint64_t>>(),
+             "Stream-Q agent (stream_q.py dense variant): sparse-initialized MLP tower, "
+             "StreamingOptimizer, linear epsilon schedule with the non-greedy trace-reset rule. "
+             "seed omitted = random.",
+             py::arg("n_obs"), py::arg("n_actions"), py::arg("hidden_size") = 128,
+             py::arg("lr") = 3e-4, py::arg("gamma") = 0.99, py::arg("lamda") = 0.8,
+             py::arg("beta") = 0.99995, py::arg("epsilon_target") = 0.01,
+             py::arg("epsilon_start") = 1.0, py::arg("exploration_fraction") = 0.2,
+             py::arg("total_steps") = 500000, py::arg("target_sparsity") = 0.95,
+             py::arg("seed") = std::nullopt)
+        .def("q", &StreamQ::Q, "Action values for a state", py::arg("s"))
+        .def("sample_action", &StreamQ::SampleAction,
+             "Epsilon-greedy action; returns (action, is_nongreedy)", py::arg("s"))
+        .def("update_params", &StreamQ::UpdateParams,
+             "One learning step; returns delta",
+             py::arg("s"), py::arg("a"), py::arg("r"), py::arg("s_prime"),
+             py::arg("terminated"), py::arg("truncated"), py::arg("is_nongreedy"))
+        .def("epsilon", &StreamQ::Epsilon, "Current epsilon")
+        .def("time_step", &StreamQ::TimeStep, "Number of sample_action calls so far")
+        .def("n_actions", &StreamQ::NActions, "Number of actions")
+        .def("flat_params", &StreamQ::FlatParams,
+             "Flat parameter snapshot [lin1.w, lin1.b, lin2.w, lin2.b, head.w, head.b]")
+        .def("set_flat_params", &StreamQ::SetFlatParams,
+             "Overwrite all parameters from a flat snapshot", py::arg("values"));
 }

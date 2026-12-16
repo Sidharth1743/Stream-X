@@ -20,12 +20,14 @@ find_package(pybind11 CONFIG REQUIRED)
 #   src/cpp/SparseInit.cpp          (DONE: ERK global-sparsity init)
 #   src/cpp/ObsRewardTransforms.cpp (DONE: SampleMeanStd, NormalizeObservation, ScaleReward)
 #   src/cpp/StreamQ.cpp / StreamSARSA.cpp / StreamAC.cpp / StreamRAC.cpp ...
+#   src/cpp/StreamQ.cpp           (DONE: dense/classic-control Stream-Q agent)
 add_library(streamx_cpp STATIC
         src/cpp/Version.cpp
         src/cpp/StreamXLayers.cpp
         src/cpp/StreamingOptimizer.cpp
         src/cpp/SparseInit.cpp
         src/cpp/ObsRewardTransforms.cpp
+        src/cpp/StreamQ.cpp
 )
 target_include_directories(streamx_cpp PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/cpp

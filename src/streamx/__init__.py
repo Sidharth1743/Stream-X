@@ -7,6 +7,7 @@ from streamx_core import (
     StreamingOptimizer, BoundedOptimizer,
     sparse_init,
     SampleMeanStd, NormalizeObservation, ScaleReward,
+    StreamQ,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "StreamingOptimizer", "BoundedOptimizer",
     "sparse_init",
     "SampleMeanStd", "NormalizeObservation", "ScaleReward",
+    "StreamQ",
 ]
