@@ -17,7 +17,6 @@ streamx/
 ├── pyproject.toml          # scikit-build-core packaging
 ├── src/cpp/                # C++ implementations and Python bindings
 ├── src/streamx/            # Python wrapper package
-├── examples/               # usage demos
 └── tests/                  # parity tests vs the Python reference (Stage 3+)
 ```
 
@@ -27,7 +26,6 @@ streamx/
 cd streamx
 uv venv --python 3.11
 uv pip install .
-python examples/demo.py
 ```
 
 Inspired from [SwiftTD](https://github.com/khurramjaved96/SwiftTD):
