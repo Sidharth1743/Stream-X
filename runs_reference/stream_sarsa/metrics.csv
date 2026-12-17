@@ -1,0 +1,3 @@
+algorithm,task,domain,backend,seed,steps,episodes,mean_return,final_100_mean_return,logical_cpu,threads,loop_seconds,loop_steps_per_second,process_wall_seconds,cpu_user_seconds,cpu_system_seconds,cpu_total_seconds,peak_rss_mib,episode_data_match,final_parameter_digest_match,parameter_sha256
+stream_sarsa,CartPole-v1,discrete,python,0,100000,372,266.1505376344086,804.96,2,1,77.14295254099943,1296.2946932430757,80.38,78.72,1.15,79.87,696.79296875,False,False,247bb0afc4fecabd9904c9a558c3549225f9dfc6fc4f77ff45b6dd50cdad0e1b
+stream_sarsa,CartPole-v1,discrete,cpp,0,100000,384,260.2604166666667,745.69,2,1,2.839930117000222,35212.13405970306,4.32,3.94,0.18,4.12,280.8203125,False,False,ba180c075bee54ba698cb9c48ef4001693caa74bac28bbe9853db11270af774a
