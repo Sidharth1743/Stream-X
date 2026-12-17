@@ -4,7 +4,8 @@ C++ implementation of the Stream-X streaming deep reinforcement learning algorit
 from [streaming-drl](https://github.com/mohmdelsayed/streaming-drl)
 (_Streaming Deep Reinforcement Learning Finally Works_, Elsayed et al., 2026).
 
-The C++ core implements the networks, optimizers, and learning algorithms.
+The C++ core implements the networks, optimizers, and learning algorithms
+in float32.
 Environments (gymnasium / MinAtar / Atari) remain on the Python side; the
 Python driver calls into the compiled core each time step.
 
