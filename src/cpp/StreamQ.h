@@ -22,15 +22,12 @@
 // deterministic parity testing inject weights via SetFlatParams and drive
 // actions externally.
 //
-// Precision: double (float64); see StreamXLayers.h.
+// Precision: double (float64); see StreamXLayers.cpp.
 //
 
 #ifndef STREAMX_STREAM_Q_H
 #define STREAMX_STREAM_Q_H
 
-#include "SparseInit.h"
-#include "StreamXLayers.h"
-#include "StreamingOptimizer.h"
 
 #include <cstdint>
 #include <optional>

@@ -13,7 +13,7 @@ namespace streamx
 
 namespace
 {
-int64_t ArgmaxOf(const std::vector<double>& values)
+int64_t SarsaArgmaxOf(const std::vector<double>& values)
 {
     int64_t best = 0;
     for (int64_t i = 1; i < static_cast<int64_t>(values.size()); i++)
@@ -116,7 +116,7 @@ int64_t StreamSARSA::SampleAction(const Tensor& s)
         return dist(this->rng);
     }
     const Tensor& qValues = this->Forward(s);
-    return ArgmaxOf(qValues.values);
+    return SarsaArgmaxOf(qValues.values);
 }
 
 double StreamSARSA::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor& sPrime, int64_t aPrime,

@@ -16,15 +16,12 @@
 // Uses the same packed-forward + fused backward+step optimization as StreamQ
 // (lin2 only, when the dimensions conform and AVX2 is available).
 //
-// Precision: double (float64); see StreamXLayers.h.
+// Precision: double (float64); see StreamXLayers.cpp.
 //
 
 #ifndef STREAMX_STREAM_SARSA_H
 #define STREAMX_STREAM_SARSA_H
 
-#include "SparseInit.h"
-#include "StreamXLayers.h"
-#include "StreamingOptimizer.h"
 
 #include <cstdint>
 #include <optional>

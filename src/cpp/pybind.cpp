@@ -1,10 +1,6 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include "Version.h"
-#include "StreamXLayers.h"
-#include "StreamingOptimizer.h"
-#include "SparseInit.h"
-#include "ObsRewardTransforms.h"
 #include "StreamQ.h"
 #include "StreamSARSA.h"
 
@@ -12,7 +8,7 @@ namespace py = pybind11;
 using namespace streamx;
 
 // All bindings are float64 (double): the core runs in double precision
-// project-wide (see StreamXLayers.h).
+// project-wide (see StreamXLayers.cpp).
 
 namespace
 {

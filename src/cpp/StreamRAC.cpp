@@ -17,7 +17,7 @@ using streamx::torch_backend::StreamingOptimizer;
 class StreamRAC {
 public:
     StreamRAC(std::vector<Tensor> policy, std::vector<Tensor> critic, double lrPolicy,
-                 double lrValue, double gamma, double lambda, double beta, double entropyCoeff)
+              double lrValue, double gamma, double lambda, double beta, double entropyCoeff)
         : policy(std::move(policy)), critic(std::move(critic)),
           policyOptimizer(this->policy, lrPolicy, gamma * lambda, beta),
           criticOptimizer(this->critic, lrValue, gamma * lambda, beta),
@@ -65,7 +65,6 @@ public:
     }
 
 private:
-
     static Tensor Q(const Tensor& state, const Tensor& action, const std::vector<Tensor>& params) {
         auto hidden = DenseHidden(at::cat({state, action}, -1), params);
         return at::linear(hidden, params[4], params[5]);
