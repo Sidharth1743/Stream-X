@@ -4,20 +4,20 @@ Each task was run for 100,000 environment steps with the StreamX C++ implementat
 
 ## Run settings
 
-| Algorithm | Task | Action space | Upstream Python | Hidden width | Learning rate | Entropy coefficient | Logical CPU |
-| --- | --- | --- | --- | ---: | --- | ---: | ---: |
-| Stream-Q | CartPole-v1 | Discrete | `stream_q.py` | 128 | 0.0003 | | 0 |
-| Stream-SARSA | CartPole-v1 | Discrete | `stream_sarsa.py` | 128 | 0.0003 | | 2 |
-| Stream-AC | CartPole-v1 | Discrete | `stream_ac_discrete.py` | 128 | Actor 0.0001, critic 0.0003 | 0.2 | 4 |
-| Stream-AC | HalfCheetah-v4 | Continuous | `stream_ac_continuous.py` | 128 | Actor 0.0001, critic 0.0002 | 0.01 | 0 |
-| Stream-RAC | HalfCheetah-v4 | Continuous | `stream_rac_continuous.py` | 256 | Actor 0.0001, critic 0.0003 | 0.025 | 2 |
-| Stream-TD | CartPole-v1 | Discrete | `stream_td.py` | 128 | 0.0003 | | 4 |
-| Stream-TD | HalfCheetah-v4 | Continuous | `stream_td.py` | 128 | 0.0003 | | 6 |
+| Algorithm | Task | Action space | Upstream Python | Hidden width | Learning rate | Entropy coefficient | CPU allocation per run |
+| --- | --- | --- | --- | ---: | --- | ---: | --- |
+| Stream-Q | CartPole-v1 | Discrete | `stream_q.py` | 128 | 0.0003 | | 1 core, 1 thread (pinned to CPU 0) |
+| Stream-SARSA | CartPole-v1 | Discrete | `stream_sarsa.py` | 128 | 0.0003 | | 1 core, 1 thread (pinned to CPU 2) |
+| Stream-AC | CartPole-v1 | Discrete | `stream_ac_discrete.py` | 128 | Actor 0.0001, critic 0.0003 | 0.2 | 1 core, 1 thread (pinned to CPU 4) |
+| Stream-AC | HalfCheetah-v4 | Continuous | `stream_ac_continuous.py` | 128 | Actor 0.0001, critic 0.0002 | 0.01 | 1 core, 1 thread (pinned to CPU 0) |
+| Stream-RAC | HalfCheetah-v4 | Continuous | `stream_rac_continuous.py` | 256 | Actor 0.0001, critic 0.0003 | 0.025 | 1 core, 1 thread (pinned to CPU 2) |
+| Stream-TD | CartPole-v1 | Discrete | `stream_td.py` | 128 | 0.0003 | | 1 core, 1 thread (pinned to CPU 4) |
+| Stream-TD | HalfCheetah-v4 | Continuous | `stream_td.py` | 128 | 0.0003 | | 1 core, 1 thread (pinned to CPU 6) |
 
 - Common settings are discount factor `gamma=0.99`, trace decay `lambda=0.8`, optimizer `beta=0.99995`, and target initialization sparsity `0.95`. Stream-Q and Stream-SARSA decay epsilon linearly from 1.0 to 0.01 over the first 20% of the 100,000-step budget, using the agent's action-sampling counter.
 - CartPole uses the upstream 1,000-step episode limit. HalfCheetah also uses a 1,000-step limit. All runs flatten observations, record episode statistics, and normalize observations and scale training rewards online. Continuous Stream-AC uses the upstream action clipping wrapper.
 - Stream-TD predicts the value of the upstream uniformly sampled behavior policy. Both backends explicitly seed the action space to 0 to share the trajectory. C++ Stream-AC, Stream-RAC, and Stream-TD use the Python reference initialization, Torch random number generation where applicable, and upstream preprocessing. Native C++ Stream-Q and Stream-SARSA use the same seed with their own random number generation, initialization, and preprocessing.
-- Machine and runtime were Intel Core i5-12450H (x86-64), Python 3.11.14, PyTorch 2.3.0, Gymnasium 0.29.1, MuJoCo 2.3.7, and NumPy 1.26.4. Each Python/C++ pair ran in separate processes sequentially on the same logical CPU. Up to four pairs ran concurrently on distinct physical cores. OpenMP, MKL, and OpenBLAS were limited to one thread. Throughput reflects these conditions.
+- Machine and runtime were Intel Core i5-12450H (x86-64), Python 3.11.14, PyTorch 2.3.0, Gymnasium 0.29.1, MuJoCo 2.3.7, and NumPy 1.26.4. Each run was pinned to one logical CPU, with one compute thread. For each task, Python and C++ ran sequentially on the same logical CPU. Up to four task pairs ran concurrently on distinct physical cores. OpenMP, MKL, and OpenBLAS were limited to one thread per process. Throughput reflects these conditions.
 
 ## Files and metrics
 
