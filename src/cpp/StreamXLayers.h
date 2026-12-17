@@ -70,6 +70,7 @@ class Linear
     void PackWeights();
     size_t WeightIndex(int64_t row, int64_t column) const;
     void ForwardPacked(const double* input, double* output) const;
+    void BackwardInput(const Tensor& gradOutput);
 
 public:
     Linear(int64_t inFeaturesInit, int64_t outFeaturesInit);

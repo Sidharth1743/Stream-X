@@ -275,6 +275,25 @@ void Linear::Backward(const Tensor& gradOutput)
     double* db = this->biasGrad.values.data();
     double* dx = this->inputGrad.values.data();
 
+    if (this->packed)
+    {
+        // Packed layout: read weights through WeightIndex. weightGrad stays
+        // row-major (for packed layers it is only ever written here as
+        // pollution — the fused kernel bypasses it — so its layout does not
+        // affect the algorithm; only the input gradient matters here).
+        for (int64_t o = 0; o < this->outFeatures; o++)
+        {
+            db[o] += dy[o];
+            const double dyo = dy[o];
+            for (int64_t i = 0; i < this->inFeatures; i++)
+            {
+                dw[static_cast<size_t>(o * this->inFeatures + i)] += dyo * x[i];
+                dx[i] += w[static_cast<size_t>(this->WeightIndex(o, i))] * dyo;
+            }
+        }
+        return;
+    }
+
     for (int64_t o = 0; o < this->outFeatures; o++)
     {
         db[o] += dy[o];
@@ -285,6 +304,55 @@ void Linear::Backward(const Tensor& gradOutput)
             dw[wOffset + static_cast<size_t>(i)] += dyo * x[i];
             dx[i] += w[wOffset + static_cast<size_t>(i)] * dyo;
         }
+    }
+}
+
+void Linear::BackwardInput(const Tensor& gradOutput)
+{
+    this->inputGrad.Resize({this->inFeatures});
+    const double* dy = gradOutput.values.data();
+    const double* weights = this->weight.values.data();
+    double* dx = this->inputGrad.values.data();
+#if defined(__AVX2__)
+    if (this->packed)
+    {
+        for (int64_t row = 0; row < this->outFeatures; row += packedRows)
+        {
+            for (int64_t column = 0; column < this->inFeatures; column += 4)
+            {
+                __m256d grad = _mm256_loadu_pd(dx + column);
+                for (int64_t lane = 0; lane < packedRows; lane += 4)
+                {
+                    const __m256d outputGrad = _mm256_loadu_pd(dy + row + lane);
+                    const double* w = weights + column * packedRows + lane;
+                    const __m256d p0 = _mm256_mul_pd(outputGrad, _mm256_loadu_pd(w));
+                    const __m256d p1 = _mm256_mul_pd(outputGrad, _mm256_loadu_pd(w + packedRows));
+                    const __m256d p2 = _mm256_mul_pd(outputGrad, _mm256_loadu_pd(w + 2 * packedRows));
+                    const __m256d p3 = _mm256_mul_pd(outputGrad, _mm256_loadu_pd(w + 3 * packedRows));
+                    // Lay out adjacent input gradients and accumulate in output-row order.
+                    const __m256d lo01 = _mm256_unpacklo_pd(p0, p1);
+                    const __m256d hi01 = _mm256_unpackhi_pd(p0, p1);
+                    const __m256d lo23 = _mm256_unpacklo_pd(p2, p3);
+                    const __m256d hi23 = _mm256_unpackhi_pd(p2, p3);
+                    grad = _mm256_add_pd(grad, _mm256_permute2f128_pd(lo01, lo23, 0x20));
+                    grad = _mm256_add_pd(grad, _mm256_permute2f128_pd(hi01, hi23, 0x20));
+                    grad = _mm256_add_pd(grad, _mm256_permute2f128_pd(lo01, lo23, 0x31));
+                    grad = _mm256_add_pd(grad, _mm256_permute2f128_pd(hi01, hi23, 0x31));
+                }
+                _mm256_storeu_pd(dx + column, grad);
+            }
+            weights += this->inFeatures * packedRows;
+        }
+        return;
+    }
+#endif
+    for (int64_t row = 0; row < this->outFeatures; ++row)
+    {
+        for (int64_t column = 0; column < this->inFeatures; ++column)
+        {
+            dx[column] += weights[column] * dy[row];
+        }
+        weights += this->inFeatures;
     }
 }
 
