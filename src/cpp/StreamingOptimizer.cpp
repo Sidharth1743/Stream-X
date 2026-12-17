@@ -32,7 +32,7 @@
 // The optimizers hold raw views of the layers' parameter/gradient tensors:
 // registered layers must outlive the optimizer.
 //
-// Precision: double (float64) throughout; see StreamXLayers.cpp.
+// Precision: float (float32) throughout; see StreamXLayers.cpp.
 //
 
 #include <cstdint>
@@ -49,7 +49,7 @@ namespace streamx
 class StreamingOptimizer
 {
 public:
-    StreamingOptimizer(double lrInit, double gammaInit, double lamdaInit, double betaInit, double epsInit = 1e-8);
+    StreamingOptimizer(float lrInit, float gammaInit, float lamdaInit, float betaInit, float epsInit = 1e-8f);
 
     // Register the weight and bias tensors of a layer, in that order, like
     // passing the layer's parameters to the torch optimizer.
@@ -57,21 +57,21 @@ public:
     void AddLayer(Conv2d* layer);
 
     void ZeroGrad();                          // optimizer.zero_grad() equivalent
-    void Step(double deltaInit = 1.0, bool reset = false);
+    void Step(float deltaInit = 1.0f, bool reset = false);
 
     // Driver/test helpers (mirror p.grad = ..., p, and optimizer.state[p]).
-    void SetGrad(int64_t index, const std::vector<double>& valuesInit);
-    std::vector<double> Param(int64_t index) const;
-    std::vector<double> Trace(int64_t index) const;
-    std::vector<double> MaxV(int64_t index) const;
+    void SetGrad(int64_t index, const std::vector<float>& valuesInit);
+    std::vector<float> Param(int64_t index) const;
+    std::vector<float> Trace(int64_t index) const;
+    std::vector<float> MaxV(int64_t index) const;
     int64_t NumParams() const;
 
 private:
     friend class StreamQ;
     friend class StreamSARSA;
     void BackwardAndStepLinear(Linear& layer, const Tensor& gradOutput, size_t paramIndex,
-                               double delta, bool reset);
-    void StepExcept(double delta, bool reset, const Linear* updatedLayer);
+                               float delta, bool reset);
+    void StepExcept(float delta, bool reset, const Linear* updatedLayer);
 
     struct ParamState
     {
@@ -83,18 +83,18 @@ private:
 
     void Register(Tensor* valuesInit, Tensor* gradsInit);
 
-    double lr;
-    double gamma;
-    double lamda;
-    double beta;
-    double eps;
+    float lr;
+    float gamma;
+    float lamda;
+    float beta;
+    float eps;
     std::vector<ParamState> params;
 };
 
 class BoundedOptimizer
 {
 public:
-    BoundedOptimizer(double lrInit, double beta1Init, double beta2Init, double epsInit = 1e-8);
+    BoundedOptimizer(float lrInit, float beta1Init, float beta2Init, float epsInit = 1e-8f);
 
     void AddLayer(Linear* layer);
     void AddLayer(Conv2d* layer);
@@ -103,10 +103,10 @@ public:
     void Step();
 
     // Driver/test helpers.
-    void SetGrad(int64_t index, const std::vector<double>& valuesInit);
-    std::vector<double> Param(int64_t index) const;
-    std::vector<double> ExpAvg(int64_t index) const;
-    std::vector<double> MaxV(int64_t index) const;
+    void SetGrad(int64_t index, const std::vector<float>& valuesInit);
+    std::vector<float> Param(int64_t index) const;
+    std::vector<float> ExpAvg(int64_t index) const;
+    std::vector<float> MaxV(int64_t index) const;
     int64_t StepCount(int64_t index) const;
     int64_t NumParams() const;
 
@@ -122,28 +122,28 @@ private:
 
     void Register(Tensor* valuesInit, Tensor* gradsInit);
 
-    double lr;
-    double beta1;
-    double beta2;
-    double eps;
+    float lr;
+    float beta1;
+    float beta2;
+    float eps;
     std::vector<ParamState> params;
 };
 
 // ---------------------------------------------------- StreamingOptimizer --
 
-StreamingOptimizer::StreamingOptimizer(double lrInit, double gammaInit, double lamdaInit, double betaInit,
-                                        double epsInit)
+StreamingOptimizer::StreamingOptimizer(float lrInit, float gammaInit, float lamdaInit, float betaInit,
+                                        float epsInit)
     : lr(lrInit), gamma(gammaInit), lamda(lamdaInit), beta(betaInit), eps(epsInit)
 {
-    if (!(this->lr >= 0.0))
+    if (!(this->lr >= 0.0f))
     {
         throw std::invalid_argument("lr must be non-negative");
     }
-    if (!(this->beta >= 0.0 && this->beta < 1.0))
+    if (!(this->beta >= 0.0f && this->beta < 1.0f))
     {
         throw std::invalid_argument("beta must be the retained fraction in [0, 1)");
     }
-    if (!(this->eps > 0.0))
+    if (!(this->eps > 0.0f))
     {
         throw std::invalid_argument("eps must be positive");
     }
@@ -179,16 +179,16 @@ void StreamingOptimizer::ZeroGrad()
     }
 }
 
-void StreamingOptimizer::Step(double deltaInit, bool reset)
+void StreamingOptimizer::Step(float deltaInit, bool reset)
 {
     this->StepExcept(deltaInit, reset, nullptr);
 }
 
-void StreamingOptimizer::StepExcept(double deltaInit, bool reset, const Linear* updatedLayer)
+void StreamingOptimizer::StepExcept(float deltaInit, bool reset, const Linear* updatedLayer)
 {
-    const double traceDecay = this->gamma * this->lamda;
-    const double stepSize = this->lr * deltaInit;
-    const double absDelta = std::abs(deltaInit);
+    const float traceDecay = this->gamma * this->lamda;
+    const float stepSize = this->lr * deltaInit;
+    const float absDelta = std::abs(deltaInit);
     const Tensor* updatedWeights = updatedLayer ? &updatedLayer->weight : nullptr;
     for (ParamState& p : this->params)
     {
@@ -197,15 +197,15 @@ void StreamingOptimizer::StepExcept(double deltaInit, bool reset, const Linear* 
             continue;
         }
         const int64_t n = p.values->Numel();
-        double* values = p.values->values.data();
-        const double* grad = p.grads->values.data();
-        double* e = p.trace.values.data();
-        double* maxV = p.maxV.values.data();
+        float* values = p.values->values.data();
+        const float* grad = p.grads->values.data();
+        float* e = p.trace.values.data();
+        float* maxV = p.maxV.values.data();
         for (int64_t i = 0; i < n; i++)
         {
             e[i] = e[i] * traceDecay + grad[i];
-            const double candidate = std::abs(e[i]) * absDelta;
-            const double grown = maxV[i] * this->beta;
+            const float candidate = std::abs(e[i]) * absDelta;
+            const float grown = maxV[i] * this->beta;
             maxV[i] = grown > candidate ? grown : candidate;
             values[i] += stepSize * e[i] / (maxV[i] + this->eps);
         }
@@ -218,7 +218,7 @@ void StreamingOptimizer::StepExcept(double deltaInit, bool reset, const Linear* 
 
 #if defined(__AVX2__)
 void StreamingOptimizer::BackwardAndStepLinear(Linear& layer, const Tensor& gradOutput, size_t paramIndex,
-                                                double delta, bool reset)
+                                                float delta, bool reset)
 {
     if (layer.inputGrad.shape.empty())
     {
@@ -228,64 +228,76 @@ void StreamingOptimizer::BackwardAndStepLinear(Linear& layer, const Tensor& grad
     {
         layer.inputGrad.Zero();
     }
-    double* inputGradient = layer.inputGrad.values.data();
-    const double* x = layer.input.values.data();
-    double* weights = layer.weight.values.data();
-    double* trace = this->params[paramIndex].trace.values.data();
-    double* maxV = this->params[paramIndex].maxV.values.data();
+    float* inputGradient = layer.inputGrad.values.data();
+    const float* x = layer.input.values.data();
+    float* weights = layer.weight.values.data();
+    float* trace = this->params[paramIndex].trace.values.data();
+    float* maxV = this->params[paramIndex].maxV.values.data();
     constexpr int64_t packedRows = Linear::packedRows;
-    const __m256d decay = _mm256_set1_pd(this->gamma * this->lamda);
-    const __m256d stepSize = _mm256_set1_pd(this->lr * delta);
-    const __m256d absDelta = _mm256_set1_pd(std::abs(delta));
-    const __m256d beta = _mm256_set1_pd(this->beta);
-    const __m256d eps = _mm256_set1_pd(this->eps);
-    const __m256d absMask = _mm256_castsi256_pd(_mm256_set1_epi64x(0x7fffffffffffffffLL));
-    const __m256d zero = _mm256_setzero_pd();
+    const __m256 decay = _mm256_set1_ps(this->gamma * this->lamda);
+    const __m256 stepSize = _mm256_set1_ps(this->lr * delta);
+    const __m256 absDelta = _mm256_set1_ps(std::abs(delta));
+    const __m256 beta = _mm256_set1_ps(this->beta);
+    const __m256 eps = _mm256_set1_ps(this->eps);
+    const __m256 absMask = _mm256_castsi256_ps(_mm256_set1_epi32(0x7fffffff));
+    const __m256 zero = _mm256_setzero_ps();
 
     for (int64_t row = 0; row < layer.outFeatures; row += packedRows)
     {
-        for (int64_t column = 0; column < layer.inFeatures; column += 4)
+        for (int64_t column = 0; column < layer.inFeatures; column += 8)
         {
-            __m256d dx = _mm256_loadu_pd(inputGradient + column);
-            for (int64_t lane = 0; lane < packedRows; lane += 4)
+            __m256 dx = _mm256_loadu_ps(inputGradient + column);
+            for (int64_t lane = 0; lane < packedRows; lane += 8)
             {
-                const __m256d dy = _mm256_loadu_pd(gradOutput.values.data() + row + lane);
+                const __m256 dy = _mm256_loadu_ps(gradOutput.values.data() + row + lane);
                 const int64_t offset = column * packedRows + lane;
-                double* w = weights + offset;
-                const __m256d p0 = _mm256_mul_pd(_mm256_loadu_pd(w), dy);
-                const __m256d p1 = _mm256_mul_pd(_mm256_loadu_pd(w + packedRows), dy);
-                const __m256d p2 = _mm256_mul_pd(_mm256_loadu_pd(w + 2 * packedRows), dy);
-                const __m256d p3 = _mm256_mul_pd(_mm256_loadu_pd(w + 3 * packedRows), dy);
+                __m256 products[8];
+                for (int64_t i = 0; i < 8; ++i)
+                {
+                    products[i] = _mm256_mul_ps(_mm256_loadu_ps(weights + offset + i * packedRows), dy);
+                }
 
-                // Transpose four contributions so a vector contains adjacent
-                // input gradients. Accumulate in the original output-row order.
-                const __m256d lo01 = _mm256_unpacklo_pd(p0, p1);
-                const __m256d hi01 = _mm256_unpackhi_pd(p0, p1);
-                const __m256d lo23 = _mm256_unpacklo_pd(p2, p3);
-                const __m256d hi23 = _mm256_unpackhi_pd(p2, p3);
-                dx = _mm256_add_pd(dx, _mm256_permute2f128_pd(lo01, lo23, 0x20));
-                dx = _mm256_add_pd(dx, _mm256_permute2f128_pd(hi01, hi23, 0x20));
-                dx = _mm256_add_pd(dx, _mm256_permute2f128_pd(lo01, lo23, 0x31));
-                dx = _mm256_add_pd(dx, _mm256_permute2f128_pd(hi01, hi23, 0x31));
+                // Transpose the tile so the input gradient can add its
+                // contributions in the original output-row order.
+                __m256 rows[8];
+                for (int64_t i = 0; i < 8; i += 4)
+                {
+                    const __m256 lo01 = _mm256_unpacklo_ps(products[i], products[i + 1]);
+                    const __m256 hi01 = _mm256_unpackhi_ps(products[i], products[i + 1]);
+                    const __m256 lo23 = _mm256_unpacklo_ps(products[i + 2], products[i + 3]);
+                    const __m256 hi23 = _mm256_unpackhi_ps(products[i + 2], products[i + 3]);
+                    rows[i] = _mm256_shuffle_ps(lo01, lo23, 0x44);
+                    rows[i + 1] = _mm256_shuffle_ps(lo01, lo23, 0xEE);
+                    rows[i + 2] = _mm256_shuffle_ps(hi01, hi23, 0x44);
+                    rows[i + 3] = _mm256_shuffle_ps(hi01, hi23, 0xEE);
+                }
+                for (int64_t i = 0; i < 4; ++i)
+                {
+                    dx = _mm256_add_ps(dx, _mm256_permute2f128_ps(rows[i], rows[i + 4], 0x20));
+                }
+                for (int64_t i = 0; i < 4; ++i)
+                {
+                    dx = _mm256_add_ps(dx, _mm256_permute2f128_ps(rows[i], rows[i + 4], 0x31));
+                }
 
                 // The old weights have contributed to dx and can now be
                 // updated. These gradient accumulators start at +0 per step.
-                for (int64_t i = 0; i < 4; ++i)
+                for (int64_t i = 0; i < 8; ++i)
                 {
                     const int64_t index = offset + i * packedRows;
-                    const __m256d grad = _mm256_add_pd(zero, _mm256_mul_pd(dy, _mm256_set1_pd(x[column + i])));
-                    const __m256d e = _mm256_add_pd(_mm256_mul_pd(_mm256_loadu_pd(trace + index), decay), grad);
-                    const __m256d candidate = _mm256_mul_pd(_mm256_and_pd(e, absMask), absDelta);
-                    const __m256d grown = _mm256_mul_pd(_mm256_loadu_pd(maxV + index), beta);
-                    // maxpd returns its second operand on a tie or unordered compare.
-                    const __m256d max = _mm256_max_pd(grown, candidate);
-                    const __m256d update = _mm256_div_pd(_mm256_mul_pd(stepSize, e), _mm256_add_pd(max, eps));
-                    _mm256_storeu_pd(weights + index, _mm256_add_pd(_mm256_loadu_pd(weights + index), update));
-                    _mm256_storeu_pd(trace + index, reset ? zero : e);
-                    _mm256_storeu_pd(maxV + index, max);
+                    const __m256 grad = _mm256_add_ps(zero, _mm256_mul_ps(dy, _mm256_set1_ps(x[column + i])));
+                    const __m256 e = _mm256_add_ps(_mm256_mul_ps(_mm256_loadu_ps(trace + index), decay), grad);
+                    const __m256 candidate = _mm256_mul_ps(_mm256_and_ps(e, absMask), absDelta);
+                    const __m256 grown = _mm256_mul_ps(_mm256_loadu_ps(maxV + index), beta);
+                    // maxps returns its second operand on a tie or unordered compare.
+                    const __m256 max = _mm256_max_ps(grown, candidate);
+                    const __m256 update = _mm256_div_ps(_mm256_mul_ps(stepSize, e), _mm256_add_ps(max, eps));
+                    _mm256_storeu_ps(weights + index, _mm256_add_ps(_mm256_loadu_ps(weights + index), update));
+                    _mm256_storeu_ps(trace + index, reset ? zero : e);
+                    _mm256_storeu_ps(maxV + index, max);
                 }
             }
-            _mm256_storeu_pd(inputGradient + column, dx);
+            _mm256_storeu_ps(inputGradient + column, dx);
         }
         weights += layer.inFeatures * packedRows;
         trace += layer.inFeatures * packedRows;
@@ -294,13 +306,13 @@ void StreamingOptimizer::BackwardAndStepLinear(Linear& layer, const Tensor& grad
     // Bias state is handled by the usual optimizer pass.
     for (int64_t row = 0; row < layer.outFeatures; ++row)
     {
-        layer.biasGrad.values[static_cast<size_t>(row)] = 0.0 + gradOutput.values[static_cast<size_t>(row)];
+        layer.biasGrad.values[static_cast<size_t>(row)] = 0.0f + gradOutput.values[static_cast<size_t>(row)];
     }
 }
 
 #endif
 
-void StreamingOptimizer::SetGrad(int64_t index, const std::vector<double>& valuesInit)
+void StreamingOptimizer::SetGrad(int64_t index, const std::vector<float>& valuesInit)
 {
     if (index < 0 || index >= static_cast<int64_t>(this->params.size()))
     {
@@ -314,7 +326,7 @@ void StreamingOptimizer::SetGrad(int64_t index, const std::vector<double>& value
     grads->values = valuesInit;
 }
 
-std::vector<double> StreamingOptimizer::Param(int64_t index) const
+std::vector<float> StreamingOptimizer::Param(int64_t index) const
 {
     if (index < 0 || index >= static_cast<int64_t>(this->params.size()))
     {
@@ -323,7 +335,7 @@ std::vector<double> StreamingOptimizer::Param(int64_t index) const
     return this->params[static_cast<size_t>(index)].values->values;
 }
 
-std::vector<double> StreamingOptimizer::Trace(int64_t index) const
+std::vector<float> StreamingOptimizer::Trace(int64_t index) const
 {
     if (index < 0 || index >= static_cast<int64_t>(this->params.size()))
     {
@@ -332,7 +344,7 @@ std::vector<double> StreamingOptimizer::Trace(int64_t index) const
     return this->params[static_cast<size_t>(index)].trace.values;
 }
 
-std::vector<double> StreamingOptimizer::MaxV(int64_t index) const
+std::vector<float> StreamingOptimizer::MaxV(int64_t index) const
 {
     if (index < 0 || index >= static_cast<int64_t>(this->params.size()))
     {
@@ -348,18 +360,18 @@ int64_t StreamingOptimizer::NumParams() const
 
 // ------------------------------------------------------- BoundedOptimizer --
 
-BoundedOptimizer::BoundedOptimizer(double lrInit, double beta1Init, double beta2Init, double epsInit)
+BoundedOptimizer::BoundedOptimizer(float lrInit, float beta1Init, float beta2Init, float epsInit)
     : lr(lrInit), beta1(beta1Init), beta2(beta2Init), eps(epsInit)
 {
-    if (!(this->lr >= 0.0))
+    if (!(this->lr >= 0.0f))
     {
         throw std::invalid_argument("lr must be non-negative");
     }
-    if (!(this->beta1 >= 0.0 && this->beta1 < 1.0) || !(this->beta2 >= 0.0 && this->beta2 < 1.0))
+    if (!(this->beta1 >= 0.0f && this->beta1 < 1.0f) || !(this->beta2 >= 0.0f && this->beta2 < 1.0f))
     {
         throw std::invalid_argument("betas must contain two values in [0, 1)");
     }
-    if (!(this->eps > 0.0))
+    if (!(this->eps > 0.0f))
     {
         throw std::invalid_argument("eps must be positive");
     }
@@ -402,30 +414,30 @@ void BoundedOptimizer::Step()
     {
         p.step += 1;
         const int64_t n = p.values->Numel();
-        double* values = p.values->values.data();
-        const double* grad = p.grads->values.data();
-        double* expAvg = p.expAvg.values.data();
-        double* maxV = p.maxV.values.data();
+        float* values = p.values->values.data();
+        const float* grad = p.grads->values.data();
+        float* expAvg = p.expAvg.values.data();
+        float* maxV = p.maxV.values.data();
 
         // exp_avg = beta1 * exp_avg + (1 - beta1) * grad
         for (int64_t i = 0; i < n; i++)
         {
-            expAvg[i] = this->beta1 * expAvg[i] + (1.0 - this->beta1) * grad[i];
+            expAvg[i] = this->beta1 * expAvg[i] + (1.0f - this->beta1) * grad[i];
         }
         // corrected = exp_avg / (1 - beta1^step); max_v = max(beta2*max_v, |corrected|)
-        const double biasCorrection = 1.0 - std::pow(this->beta1, static_cast<double>(p.step));
+        const float biasCorrection = 1.0f - std::pow(this->beta1, static_cast<float>(p.step));
         for (int64_t i = 0; i < n; i++)
         {
-            const double corrected = expAvg[i] / biasCorrection;
-            const double candidate = std::abs(corrected);
-            const double grown = maxV[i] * this->beta2;
+            const float corrected = expAvg[i] / biasCorrection;
+            const float candidate = std::abs(corrected);
+            const float grown = maxV[i] * this->beta2;
             maxV[i] = grown > candidate ? grown : candidate;
             values[i] += -this->lr * corrected / (maxV[i] + this->eps);
         }
     }
 }
 
-void BoundedOptimizer::SetGrad(int64_t index, const std::vector<double>& valuesInit)
+void BoundedOptimizer::SetGrad(int64_t index, const std::vector<float>& valuesInit)
 {
     if (index < 0 || index >= static_cast<int64_t>(this->params.size()))
     {
@@ -439,7 +451,7 @@ void BoundedOptimizer::SetGrad(int64_t index, const std::vector<double>& valuesI
     grads->values = valuesInit;
 }
 
-std::vector<double> BoundedOptimizer::Param(int64_t index) const
+std::vector<float> BoundedOptimizer::Param(int64_t index) const
 {
     if (index < 0 || index >= static_cast<int64_t>(this->params.size()))
     {
@@ -448,7 +460,7 @@ std::vector<double> BoundedOptimizer::Param(int64_t index) const
     return this->params[static_cast<size_t>(index)].values->values;
 }
 
-std::vector<double> BoundedOptimizer::ExpAvg(int64_t index) const
+std::vector<float> BoundedOptimizer::ExpAvg(int64_t index) const
 {
     if (index < 0 || index >= static_cast<int64_t>(this->params.size()))
     {
@@ -457,7 +469,7 @@ std::vector<double> BoundedOptimizer::ExpAvg(int64_t index) const
     return this->params[static_cast<size_t>(index)].expAvg.values;
 }
 
-std::vector<double> BoundedOptimizer::MaxV(int64_t index) const
+std::vector<float> BoundedOptimizer::MaxV(int64_t index) const
 {
     if (index < 0 || index >= static_cast<int64_t>(this->params.size()))
     {

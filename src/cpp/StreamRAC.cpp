@@ -3,7 +3,7 @@
 #include <torch/csrc/utils/pybind.h>
 #include <pybind11/stl.h>
 
-#include <cmath>
+#include <numbers>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -11,6 +11,7 @@
 namespace {
 using at::Tensor;
 
+using streamx::torch_backend::CheckFloat32;
 using streamx::torch_backend::DenseHidden;
 using streamx::torch_backend::StreamingOptimizer;
 
@@ -38,26 +39,28 @@ public:
         return Sample(state).first;
     }
 
-    std::tuple<double, Tensor> Update(const Tensor& state, const Tensor& action, const Tensor& reward,
+    std::tuple<float, Tensor> Update(const Tensor& state, const Tensor& action, const Tensor& reward,
                                       const Tensor& nextState, bool terminated, bool truncated) {
+        CheckFloat32(action);
+        CheckFloat32(reward);
         Tensor nextAction, targetQ;
         {
             at::NoGradGuard guard;
             auto [sample, logProb] = Sample(nextState);
             nextAction = std::move(sample);
-            auto doneMask = at::scalar_tensor(terminated ? 0.0 : 1.0, reward.options());
+            auto doneMask = at::scalar_tensor(terminated ? 0.0f : 1.0f, reward.options());
             targetQ = reward + doneMask * gamma * (Q(nextState, nextAction, critic) - alpha * logProb);
         }
         auto [policyAction, logProb] = Sample(state);
         auto policyQ = Q(state, policyAction, criticForPolicy);
         auto objective = policyQ - alpha * logProb;
         torch::autograd::backward({objective});
-        policyOptimizer.Step(1.0, true);
+        policyOptimizer.Step(1.0f, true);
         policyOptimizer.ClearGrad();
 
         criticOptimizer.ClearGrad();
         auto q = Q(state, action.detach(), critic);
-        double delta = (targetQ - q.detach()).item<double>();
+        float delta = (targetQ - q.detach()).item<float>();
         torch::autograd::backward({q});
         criticOptimizer.Step(delta, terminated || truncated);
         criticOptimizer.ClearGrad();
@@ -76,15 +79,15 @@ private:
         auto scale = at::softplus(at::linear(hidden, policy[6], policy[7]));
         auto pre = mu + at::empty_like(mu).normal_() * scale;
         auto action = pre.tanh();
-        auto offset = at::rsub(pre, std::log(2.0));
-        auto logDet = 2.0 * (offset - at::softplus(-2.0 * pre));
+        auto offset = at::rsub(pre, std::numbers::ln2_v<float>);
+        auto logDet = 2.0f * (offset - at::softplus(-2.0f * pre));
         // Keep forward node creation in Python order: it determines the
         // order in which autograd adds the gradients of the shared inputs.
         auto variance = scale.pow(2);
         auto logScale = scale.log();
         auto squaredError = -(pre - mu).pow(2);
-        auto logProb = squaredError / (2.0 * variance) - logScale
-                     - std::log(std::sqrt(2.0 * std::acos(-1.0)));
+        auto logProb = squaredError / (2.0f * variance) - logScale
+                     - 0.9189385332046727f;
         auto normalLogProb = logProb.reshape({-1}).sum(-1);
         return {action, normalLogProb - logDet.sum(-1)};
     }
@@ -94,8 +97,8 @@ private:
     std::vector<Tensor> criticForPolicy;
     StreamingOptimizer policyOptimizer;
     StreamingOptimizer criticOptimizer;
-    double gamma;
-    double alpha;
+    float gamma;
+    float alpha;
 };
 
 } // namespace

@@ -10,13 +10,13 @@ public:
     StreamTD(std::vector<Tensor> params, double lr, double gamma, double lambda, double beta);
 
     Tensor Value(const Tensor& state) const;
-    double Update(const Tensor& state, const Tensor& reward, const Tensor& nextState,
+    float Update(const Tensor& state, const Tensor& reward, const Tensor& nextState,
                   bool terminated, bool truncated);
 
 private:
     std::vector<Tensor> params;
     StreamingOptimizer optimizer;
-    double gamma;
+    float gamma;
 };
 
 } // namespace streamx::torch_backend

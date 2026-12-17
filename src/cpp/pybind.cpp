@@ -7,7 +7,7 @@
 namespace py = pybind11;
 using namespace streamx;
 
-// All bindings are float64 (double): the core runs in double precision
+// All bindings are float32 (float): the core runs in float precision
 // project-wide (see StreamXLayers.cpp).
 
 namespace
@@ -16,7 +16,7 @@ void BindTensor(py::module_& m, const char* name)
 {
     py::class_<Tensor>(m, name)
         .def(py::init<std::vector<int64_t>>(), "Create a zero-filled tensor", py::arg("shape"))
-        .def(py::init<std::vector<double>, std::vector<int64_t>>(), "Create a tensor from values and a shape",
+        .def(py::init<std::vector<float>, std::vector<int64_t>>(), "Create a tensor from values and a shape",
              py::arg("values"), py::arg("shape"))
         .def_readwrite("values", &Tensor::values)
         .def_readwrite("shape", &Tensor::shape)
@@ -67,8 +67,8 @@ void BindConv2d(py::module_& m, const char* name)
 void BindLayerNorm(py::module_& m, const char* name)
 {
     py::class_<LayerNorm>(m, name)
-        .def(py::init<double>(), "Whole-tensor layer normalization (elementwise_affine=False)",
-             py::arg("eps") = 1e-5)
+        .def(py::init<float>(), "Whole-tensor layer normalization (elementwise_affine=False)",
+             py::arg("eps") = 1e-5f)
         .def("zero_grad", &LayerNorm::ZeroGrad, "No-op: this layer has no parameters")
         .def("forward", &LayerNorm::Forward, "Run the layer on an input tensor", py::arg("input"))
         .def("backward", &LayerNorm::Backward, "Backpropagate a gradient tensor", py::arg("grad_output"))
@@ -79,7 +79,7 @@ void BindLayerNorm(py::module_& m, const char* name)
 void BindLeakyReLU(py::module_& m, const char* name)
 {
     py::class_<LeakyReLU>(m, name)
-        .def(py::init<double>(), "LeakyReLU activation", py::arg("negative_slope") = 0.01)
+        .def(py::init<float>(), "LeakyReLU activation", py::arg("negative_slope") = 0.01f)
         .def("zero_grad", &LeakyReLU::ZeroGrad, "No-op: this layer has no parameters")
         .def("forward", &LeakyReLU::Forward, "Run the layer on an input tensor", py::arg("input"))
         .def("backward", &LeakyReLU::Backward, "Backpropagate a gradient tensor", py::arg("grad_output"))
@@ -90,8 +90,8 @@ void BindLeakyReLU(py::module_& m, const char* name)
 void BindSoftplus(py::module_& m, const char* name)
 {
     py::class_<Softplus>(m, name)
-        .def(py::init<double, double>(), "Softplus activation (torch.nn.Softplus)",
-             py::arg("beta") = 1.0, py::arg("threshold") = 20.0)
+        .def(py::init<float, float>(), "Softplus activation (torch.nn.Softplus)",
+             py::arg("beta") = 1.0f, py::arg("threshold") = 20.0f)
         .def("zero_grad", &Softplus::ZeroGrad, "No-op: this layer has no parameters")
         .def("forward", &Softplus::Forward, "Run the layer on an input tensor", py::arg("input"))
         .def("backward", &Softplus::Backward, "Backpropagate a gradient tensor", py::arg("grad_output"))
@@ -124,11 +124,11 @@ void BindFlatten(py::module_& m, const char* name)
 void BindStreamingOptimizer(py::module_& m, const char* name)
 {
     py::class_<StreamingOptimizer>(m, name)
-        .def(py::init<double, double, double, double, double>(),
+        .def(py::init<float, float, float, float, float>(),
              "Streaming optimizer with eligibility traces and a running-max update bound "
              "(optimizer.py StreamingOptimizer). Registered layers must outlive the optimizer.",
-             py::arg("lr") = 1e-4, py::arg("gamma") = 0.99, py::arg("lamda") = 0.8,
-             py::arg("beta") = 0.99995, py::arg("eps") = 1e-8)
+             py::arg("lr") = 1e-4f, py::arg("gamma") = 0.99f, py::arg("lamda") = 0.8f,
+             py::arg("beta") = 0.99995f, py::arg("eps") = 1e-8f)
         .def("add_layer", static_cast<void (StreamingOptimizer::*)(Linear*)>(&StreamingOptimizer::AddLayer),
              "Register a Linear layer's weight and bias parameters (in that order)", py::arg("layer"))
         .def("add_layer", static_cast<void (StreamingOptimizer::*)(Conv2d*)>(&StreamingOptimizer::AddLayer),
@@ -136,7 +136,7 @@ void BindStreamingOptimizer(py::module_& m, const char* name)
         .def("zero_grad", &StreamingOptimizer::ZeroGrad, "Zero every registered parameter gradient")
         .def("step", &StreamingOptimizer::Step,
              "One optimizer step; reset=True zeroes the eligibility traces after the update",
-             py::arg("delta") = 1.0, py::arg("reset") = false)
+             py::arg("delta") = 1.0f, py::arg("reset") = false)
         .def("set_grad", &StreamingOptimizer::SetGrad,
              "Overwrite the gradient of registered parameter `index` (like p.grad = ...)",
              py::arg("index"), py::arg("values"))
@@ -151,11 +151,11 @@ void BindStreamingOptimizer(py::module_& m, const char* name)
 void BindBoundedOptimizer(py::module_& m, const char* name)
 {
     py::class_<BoundedOptimizer>(m, name)
-        .def(py::init<double, double, double, double>(),
+        .def(py::init<float, float, float, float>(),
              "Adam-like optimizer with a running-max second moment (optimizer.py BoundedOptimizer; "
              "unused by the reference experiment scripts, ported for completeness). "
              "Registered layers must outlive the optimizer.",
-             py::arg("lr") = 1e-4, py::arg("beta1") = 0.9, py::arg("beta2") = 0.999, py::arg("eps") = 1e-8)
+             py::arg("lr") = 1e-4f, py::arg("beta1") = 0.9f, py::arg("beta2") = 0.999f, py::arg("eps") = 1e-8f)
         .def("add_layer", static_cast<void (BoundedOptimizer::*)(Linear*)>(&BoundedOptimizer::AddLayer),
              "Register a Linear layer's weight and bias parameters (in that order)", py::arg("layer"))
         .def("add_layer", static_cast<void (BoundedOptimizer::*)(Conv2d*)>(&BoundedOptimizer::AddLayer),
@@ -183,7 +183,7 @@ PYBIND11_MODULE(streamx_core, m)
     m.def("core_version", &streamx::core_version,
           "Version of the streamx C++ core");
 
-    // ---- Layers (Stage 3, float64) ----
+    // ---- Layers (Stage 3, float32) ----
     BindTensor(m, "Tensor");
     BindLinear(m, "Linear");
     BindConv2d(m, "Conv2d");
@@ -204,7 +204,7 @@ PYBIND11_MODULE(streamx_core, m)
           "per-layer sparsity ordered [linears..., convs...]. `seed` omitted = random.",
           py::arg("linears"), py::arg("convs"), py::arg("target_sparsity"),
           py::arg("init_type") = "uniform", py::arg("seed") = std::nullopt,
-          py::arg("min_density") = 0.0, py::arg("max_density") = 1.0, py::arg("min_active") = 0);
+          py::arg("min_density") = 0.0f, py::arg("max_density") = 1.0f, py::arg("min_active") = 0);
 
     // ---- Observation / reward transforms (Stage 6) ----
     py::class_<SampleMeanStd>(m, "SampleMeanStd")
@@ -216,11 +216,11 @@ PYBIND11_MODULE(streamx_core, m)
         .def("count", &SampleMeanStd::Count, "Number of updates so far");
 
     py::class_<NormalizeObservation>(m, "NormalizeObservation")
-        .def(py::init<std::vector<int64_t>, double, int64_t>(),
+        .def(py::init<std::vector<int64_t>, float, int64_t>(),
              "Running observation normalization (obs_reward_transforms.py). shared_axis=-1 normalizes "
              "per element; shared_axis=a keeps per-frame stats excluding the stack axis a (Atari frame "
              "stacks). Apply any transform to the observation before calling normalize.",
-             py::arg("obs_shape"), py::arg("epsilon") = 1e-8, py::arg("shared_axis") = -1)
+             py::arg("obs_shape"), py::arg("epsilon") = 1e-8f, py::arg("shared_axis") = -1)
         .def("normalize", &NormalizeObservation::Normalize,
              "Update the stats and return the normalized observation", py::arg("obs"))
         .def("mean", &NormalizeObservation::Mean, "Current observation mean")
@@ -229,9 +229,9 @@ PYBIND11_MODULE(streamx_core, m)
         .def("epsilon", &NormalizeObservation::Epsilon, "The epsilon used in the normalization");
 
     py::class_<ScaleReward>(m, "ScaleReward")
-        .def(py::init<double, double>(),
+        .def(py::init<float, float>(),
              "Discounted-return-trace reward scaling (obs_reward_transforms.py ScaleReward)",
-             py::arg("gamma") = 0.99, py::arg("epsilon") = 1e-8)
+             py::arg("gamma") = 0.99f, py::arg("epsilon") = 1e-8f)
         .def("scale", &ScaleReward::Scale,
              "Scale a reward; resets the trace on terminated/truncated (after scaling)",
              py::arg("reward"), py::arg("terminated") = false, py::arg("truncated") = false)
@@ -242,16 +242,16 @@ PYBIND11_MODULE(streamx_core, m)
 
     // ---- Stream-Q agent (Stage 7) ----
     py::class_<StreamQ>(m, "StreamQ")
-        .def(py::init<int64_t, int64_t, int64_t, double, double, double, double,
-                      double, double, double, int64_t, double, std::optional<uint64_t>>(),
+        .def(py::init<int64_t, int64_t, int64_t, float, float, float, float,
+                      float, float, float, int64_t, float, std::optional<uint64_t>>(),
              "Stream-Q agent (stream_q.py dense variant): sparse-initialized MLP tower, "
              "StreamingOptimizer, linear epsilon schedule with the non-greedy trace-reset rule. "
              "seed omitted = random.",
              py::arg("n_obs"), py::arg("n_actions"), py::arg("hidden_size") = 128,
-             py::arg("lr") = 3e-4, py::arg("gamma") = 0.99, py::arg("lamda") = 0.8,
-             py::arg("beta") = 0.99995, py::arg("epsilon_target") = 0.01,
-             py::arg("epsilon_start") = 1.0, py::arg("exploration_fraction") = 0.2,
-             py::arg("total_steps") = 500000, py::arg("target_sparsity") = 0.95,
+             py::arg("lr") = 3e-4f, py::arg("gamma") = 0.99f, py::arg("lamda") = 0.8f,
+             py::arg("beta") = 0.99995f, py::arg("epsilon_target") = 0.01f,
+             py::arg("epsilon_start") = 1.0f, py::arg("exploration_fraction") = 0.2f,
+             py::arg("total_steps") = 500000, py::arg("target_sparsity") = 0.95f,
              py::arg("seed") = std::nullopt)
         .def("q", &StreamQ::Q, "Action values for a state", py::arg("s"))
         .def("sample_action", &StreamQ::SampleAction,
@@ -270,17 +270,17 @@ PYBIND11_MODULE(streamx_core, m)
 
     // ---- Stream-SARSA agent (Stage 8) ----
     py::class_<StreamSARSA>(m, "StreamSARSA")
-        .def(py::init<int64_t, int64_t, int64_t, double, double, double, double,
-                      double, double, double, int64_t, double, std::optional<uint64_t>>(),
+        .def(py::init<int64_t, int64_t, int64_t, float, float, float, float,
+                      float, float, float, int64_t, float, std::optional<uint64_t>>(),
              "Stream-SARSA agent (stream_sarsa.py dense variant): sparse-initialized MLP tower, "
              "StreamingOptimizer, linear epsilon schedule. On-policy target delta = "
              "r + gamma*q(s')[a']*done_mask - q(s)[a]; trace reset only on termination/truncation. "
              "seed omitted = random.",
              py::arg("n_obs"), py::arg("n_actions"), py::arg("hidden_size") = 128,
-             py::arg("lr") = 3e-4, py::arg("gamma") = 0.99, py::arg("lamda") = 0.8,
-             py::arg("beta") = 0.99995, py::arg("epsilon_target") = 0.01,
-             py::arg("epsilon_start") = 1.0, py::arg("exploration_fraction") = 0.2,
-             py::arg("total_steps") = 500000, py::arg("target_sparsity") = 0.95,
+             py::arg("lr") = 3e-4f, py::arg("gamma") = 0.99f, py::arg("lamda") = 0.8f,
+             py::arg("beta") = 0.99995f, py::arg("epsilon_target") = 0.01f,
+             py::arg("epsilon_start") = 1.0f, py::arg("exploration_fraction") = 0.2f,
+             py::arg("total_steps") = 500000, py::arg("target_sparsity") = 0.95f,
              py::arg("seed") = std::nullopt)
         .def("q", &StreamSARSA::Q, "Action values for a state", py::arg("s"))
         .def("sample_action", &StreamSARSA::SampleAction,

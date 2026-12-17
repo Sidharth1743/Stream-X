@@ -22,7 +22,7 @@
 // deterministic parity testing inject weights via SetFlatParams and drive
 // actions externally.
 //
-// Precision: double (float64); see StreamXLayers.cpp.
+// Precision: float (float32); see StreamXLayers.cpp.
 //
 
 #ifndef STREAMX_STREAM_Q_H
@@ -42,26 +42,26 @@ class StreamQ
 {
 public:
     StreamQ(int64_t nObsInit, int64_t nActionsInit, int64_t hiddenSizeInit,
-            double lrInit, double gammaInit, double lamdaInit, double betaInit,
-            double epsilonTargetInit, double epsilonStartInit, double explorationFractionInit,
-            int64_t totalStepsInit, double targetSparsityInit,
+            float lrInit, float gammaInit, float lamdaInit, float betaInit,
+            float epsilonTargetInit, float epsilonStartInit, float explorationFractionInit,
+            int64_t totalStepsInit, float targetSparsityInit,
             std::optional<uint64_t> seedInit = std::nullopt);
 
     Tensor Q(const Tensor& s);
     // Returns {action, is_nongreedy}.
     std::pair<int64_t, bool> SampleAction(const Tensor& s);
     // One learning step; returns delta.
-    double UpdateParams(const Tensor& s, int64_t a, double r, const Tensor& sPrime,
+    float UpdateParams(const Tensor& s, int64_t a, float r, const Tensor& sPrime,
                         bool terminated, bool truncated, bool isNongreedy);
 
-    double Epsilon() const;
+    float Epsilon() const;
     int64_t TimeStep() const;
     int64_t NActions() const;
 
     // Flat parameter snapshot / injection in registration order
     // [lin1.w, lin1.b, lin2.w, lin2.b, head.w, head.b] (parity testing).
-    std::vector<double> FlatParams();
-    void SetFlatParams(const std::vector<double>& valuesInit);
+    std::vector<float> FlatParams();
+    void SetFlatParams(const std::vector<float>& valuesInit);
 
 private:
     const Tensor& Forward(const Tensor& s);
@@ -69,11 +69,11 @@ private:
     int64_t nObs;
     int64_t nActions;
     int64_t hiddenSize;
-    double gamma;
-    double epsilonTarget;
-    double epsilonStart;
-    double epsilon;
-    double explorationFraction;
+    float gamma;
+    float epsilonTarget;
+    float epsilonStart;
+    float epsilon;
+    float explorationFraction;
     int64_t totalSteps;
     int64_t timeStep;
 

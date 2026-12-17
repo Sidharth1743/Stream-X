@@ -13,7 +13,7 @@ namespace streamx
 
 namespace
 {
-int64_t ArgmaxOf(const std::vector<double>& values)
+int64_t ArgmaxOf(const std::vector<float>& values)
 {
     int64_t best = 0;
     for (int64_t i = 1; i < static_cast<int64_t>(values.size()); i++)
@@ -28,9 +28,9 @@ int64_t ArgmaxOf(const std::vector<double>& values)
 } // namespace
 
 StreamQ::StreamQ(int64_t nObsInit, int64_t nActionsInit, int64_t hiddenSizeInit,
-                 double lrInit, double gammaInit, double lamdaInit, double betaInit,
-                 double epsilonTargetInit, double epsilonStartInit, double explorationFractionInit,
-                 int64_t totalStepsInit, double targetSparsityInit,
+                 float lrInit, float gammaInit, float lamdaInit, float betaInit,
+                 float epsilonTargetInit, float epsilonStartInit, float explorationFractionInit,
+                 int64_t totalStepsInit, float targetSparsityInit,
                  std::optional<uint64_t> seedInit)
     : nObs(nObsInit), nActions(nActionsInit), hiddenSize(hiddenSizeInit),
       gamma(gammaInit),
@@ -52,7 +52,7 @@ StreamQ::StreamQ(int64_t nObsInit, int64_t nActionsInit, int64_t hiddenSizeInit,
     {
         throw std::invalid_argument("StreamQ: total_steps must be positive");
     }
-    if (this->explorationFraction < 0.0)
+    if (this->explorationFraction < 0.0f)
     {
         throw std::invalid_argument("StreamQ: exploration_fraction must be non-negative");
     }
@@ -72,7 +72,7 @@ const Tensor& StreamQ::Forward(const Tensor& s)
     const Tensor& input = this->lin1.input;
     // Compare representations to distinguish signed zeros and NaN payloads.
     if (this->forwardValid && input.shape == s.shape && input.values.size() == s.values.size()
-        && std::memcmp(input.values.data(), s.values.data(), s.values.size() * sizeof(double)) == 0)
+        && std::memcmp(input.values.data(), s.values.data(), s.values.size() * sizeof(float)) == 0)
     {
         return this->head.output;
     }
@@ -96,11 +96,11 @@ Tensor StreamQ::Q(const Tensor& s)
 std::pair<int64_t, bool> StreamQ::SampleAction(const Tensor& s)
 {
     this->timeStep += 1;
-    const double duration = this->explorationFraction * static_cast<double>(this->totalSteps);
-    if (duration > 0.0)
+    const float duration = this->explorationFraction * static_cast<float>(this->totalSteps);
+    if (duration > 0.0f)
     {
-        const double slope = (this->epsilonTarget - this->epsilonStart) / duration;
-        this->epsilon = std::max(slope * static_cast<double>(this->timeStep) + this->epsilonStart,
+        const float slope = (this->epsilonTarget - this->epsilonStart) / duration;
+        this->epsilon = std::max(slope * static_cast<float>(this->timeStep) + this->epsilonStart,
                                  this->epsilonTarget);
     }
     else
@@ -110,7 +110,7 @@ std::pair<int64_t, bool> StreamQ::SampleAction(const Tensor& s)
 
     const Tensor& qValues = this->Forward(s);
     const int64_t greedyAction = ArgmaxOf(qValues.values);
-    std::uniform_real_distribution<double> uniform(0.0, 1.0);
+    std::uniform_real_distribution<float> uniform(0.0f, 1.0f);
     if (uniform(this->rng) < this->epsilon)
     {
         std::uniform_int_distribution<int64_t> dist(0, this->nActions - 1);
@@ -124,7 +124,7 @@ std::pair<int64_t, bool> StreamQ::SampleAction(const Tensor& s)
     return {greedyAction, false};
 }
 
-double StreamQ::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor& sPrime,
+float StreamQ::UpdateParams(const Tensor& s, int64_t a, float r, const Tensor& sPrime,
                              bool terminated, bool truncated, bool isNongreedy)
 {
     if (a < 0 || a >= this->nActions)
@@ -132,7 +132,7 @@ double StreamQ::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor&
         throw std::invalid_argument("StreamQ::UpdateParams: action out of range");
     }
     const bool reset = terminated || truncated || isNongreedy;
-    const double doneMask = terminated ? 0.0 : 1.0;
+    const float doneMask = terminated ? 0.0f : 1.0f;
 
     if (s.shape.size() != 1 || s.shape[0] != this->nObs)
     {
@@ -142,14 +142,14 @@ double StreamQ::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor&
     // Run the predecessor last so its activations are still live for backward.
     const Tensor& qSPrime = this->Forward(sPrime);
 
-    double maxQSPrime = qSPrime.values[0];
+    float maxQSPrime = qSPrime.values[0];
     for (int64_t i = 1; i < this->nActions; i++)
     {
         maxQSPrime = std::max(maxQSPrime, qSPrime.values[static_cast<size_t>(i)]);
     }
-    const double qSa = this->Forward(s).values[static_cast<size_t>(a)];
-    const double tdTarget = r + this->gamma * maxQSPrime * doneMask;
-    const double delta = tdTarget - qSa;
+    const float qSa = this->Forward(s).values[static_cast<size_t>(a)];
+    const float tdTarget = r + this->gamma * maxQSPrime * doneMask;
+    const float delta = tdTarget - qSa;
 
     this->lin1.ZeroGrad();
     this->head.ZeroGrad();
@@ -157,9 +157,9 @@ double StreamQ::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor&
     {
         this->lin2.ZeroGrad();
     }
-    this->gradHead.values[static_cast<size_t>(a)] = 1.0;
+    this->gradHead.values[static_cast<size_t>(a)] = 1.0f;
     this->head.Backward(this->gradHead);
-    this->gradHead.values[static_cast<size_t>(a)] = 0.0;
+    this->gradHead.values[static_cast<size_t>(a)] = 0.0f;
     this->act2.Backward(this->head.inputGrad);
     this->ln2.Backward(this->act2.inputGrad);
     const Linear* updatedLayer = nullptr;
@@ -184,7 +184,7 @@ double StreamQ::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor&
     return delta;
 }
 
-double StreamQ::Epsilon() const
+float StreamQ::Epsilon() const
 {
     return this->epsilon;
 }
@@ -199,9 +199,9 @@ int64_t StreamQ::NActions() const
     return this->nActions;
 }
 
-std::vector<double> StreamQ::FlatParams()
+std::vector<float> StreamQ::FlatParams()
 {
-    std::vector<double> flat;
+    std::vector<float> flat;
     for (const Linear* layer : {&this->lin1, &this->lin2, &this->head})
     {
         const auto weight = layer->Weight();
@@ -211,7 +211,7 @@ std::vector<double> StreamQ::FlatParams()
     return flat;
 }
 
-void StreamQ::SetFlatParams(const std::vector<double>& valuesInit)
+void StreamQ::SetFlatParams(const std::vector<float>& valuesInit)
 {
     this->forwardValid = false;
     size_t offset = 0;

@@ -5,7 +5,6 @@
 #include <pybind11/stl.h>
 
 #include <limits>
-#include <numbers>
 
 namespace streamx::torch_backend {
 
@@ -32,19 +31,23 @@ Tensor StreamAC::SampleAction(const Tensor& state) const
     return at::multinomial(probs.reshape({1, -1}), 1, true).reshape({});
 }
 
-double StreamAC::Update(const Tensor& state, const Tensor& action, const Tensor& reward,
-                        const Tensor& nextState, bool terminated, bool truncated, double entropyCoeff)
+float StreamAC::Update(const Tensor& state, const Tensor& action, const Tensor& reward,
+                        const Tensor& nextState, bool terminated, bool truncated, float entropyCoeff)
 {
+    CheckFloat32(reward);
+    if (continuous) {
+        CheckFloat32(action);
+    }
     const auto value = Value(state);
-    double delta;
+    float delta;
     {
         at::NoGradGuard guard;
         const auto nextValue = Value(nextState);
-        const auto doneMask = at::scalar_tensor(terminated ? 0.0 : 1.0, reward.options());
+        const auto doneMask = at::scalar_tensor(terminated ? 0.0f : 1.0f, reward.options());
         const auto target = reward + gamma * nextValue * doneMask;
-        delta = (target - value).item<double>();
+        delta = (target - value).item<float>();
     }
-    const double sign = (delta > 0.0) - (delta < 0.0);
+    const float sign = (delta > 0.0f) - (delta < 0.0f);
     const auto hidden = DenseHidden(state, policy);
     const auto objective = continuous ? NormalObjective(hidden, action, entropyCoeff, sign)
                                       : CategoryObjective(hidden, action, entropyCoeff, sign);
@@ -71,7 +74,7 @@ Tensor StreamAC::CategoryProbabilities(const Tensor& hidden) const
 }
 
 Tensor StreamAC::CategoryObjective(const Tensor& hidden, const Tensor& action,
-                                   double entropyCoeff, double sign) const
+                                   float entropyCoeff, float sign) const
 {
     const auto probs = CategoryProbabilities(hidden);
     constexpr auto eps = std::numeric_limits<float>::epsilon();
@@ -89,15 +92,14 @@ std::pair<Tensor, Tensor> StreamAC::NormalParameters(const Tensor& hidden) const
 }
 
 Tensor StreamAC::NormalObjective(const Tensor& hidden, const Tensor& action,
-                                 double entropyCoeff, double sign) const
+                                 float entropyCoeff, float sign) const
 {
     const auto [mean, scale] = NormalParameters(hidden);
     const auto variance = scale.pow(2);
     const auto logScale = scale.log();
     const auto squaredError = -(action - mean).pow(2);
-    constexpr double twoPi = 2.0 * std::numbers::pi;
-    const auto logProb = (squaredError / (2.0 * variance) - logScale - std::log(std::sqrt(twoPi))).sum();
-    const auto entropy = (0.5 + 0.5 * std::log(twoPi)) + scale.log();
+    const auto logProb = (squaredError / (2.0f * variance) - logScale - 0.9189385332046727f).sum();
+    const auto entropy = 1.4189385332046727f + scale.log();
     return logProb + entropyCoeff * entropy.sum() * sign;
 }
 

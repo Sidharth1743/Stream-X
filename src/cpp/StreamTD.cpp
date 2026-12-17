@@ -17,18 +17,19 @@ Tensor StreamTD::Value(const Tensor& state) const
     return at::linear(DenseHidden(state, params), params[4], params[5]);
 }
 
-double StreamTD::Update(const Tensor& state, const Tensor& reward, const Tensor& nextState,
+float StreamTD::Update(const Tensor& state, const Tensor& reward, const Tensor& nextState,
                         bool terminated, bool truncated)
 {
     // The reference selects the scalar value before differentiating.
+    CheckFloat32(reward);
     const auto value = Value(state).select(0, 0);
-    double delta;
+    float delta;
     {
         at::NoGradGuard guard;
         const auto nextValue = Value(nextState).select(0, 0);
-        const auto doneMask = at::scalar_tensor(terminated ? 0.0 : 1.0, reward.options());
+        const auto doneMask = at::scalar_tensor(terminated ? 0.0f : 1.0f, reward.options());
         const auto target = reward + gamma * nextValue * doneMask;
-        delta = (target - value).item<double>();
+        delta = (target - value).item<float>();
     }
     optimizer.ClearGrad();
     torch::autograd::backward({value});

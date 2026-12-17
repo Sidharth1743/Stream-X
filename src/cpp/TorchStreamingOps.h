@@ -12,6 +12,11 @@
 namespace streamx::torch_backend {
 using at::Tensor;
 
+inline void CheckFloat32(const Tensor& tensor)
+{
+    TORCH_CHECK(tensor.scalar_type() == at::kFloat, "Stream-X expects a float32 tensor");
+}
+
 // Fuse the passes while keeping a float32 rounding point after each operation
 // in the reference optimizer. This translation unit disables FMA contraction.
 inline void UpdateContiguous(float* __restrict weights, const float* __restrict grads,
@@ -38,6 +43,7 @@ public:
         : params(std::move(params)), lr(lr), decay(decay), beta(beta)
     {
         for (const auto& param : this->params) {
+            CheckFloat32(param);
             traces.push_back(at::zeros_like(param));
             maxima.push_back(at::zeros_like(param));
         }
@@ -49,10 +55,10 @@ public:
         }
     }
 
-    void Step(double delta, bool reset) {
+    void Step(float delta, bool reset) {
         at::NoGradGuard guard;
-        const double absDelta = std::abs(delta);
-        const double stepSize = lr * delta;
+        const float absDelta = std::abs(delta);
+        const float stepSize = static_cast<float>(lr * delta);
         for (size_t i = 0; i < params.size(); ++i) {
             auto& param = params[i];
             const auto& grad = param.grad();
@@ -61,12 +67,10 @@ public:
             }
             auto& trace = traces[i];
             auto& maximum = maxima[i];
-            if (param.device().is_cpu() && param.scalar_type() == at::kFloat &&
-                param.is_contiguous() && grad.is_contiguous()) {
+            if (param.device().is_cpu() && param.is_contiguous() && grad.is_contiguous()) {
                 UpdateContiguous(param.data_ptr<float>(), grad.const_data_ptr<float>(),
                                  trace.data_ptr<float>(), maximum.data_ptr<float>(),
-                                 param.numel(), static_cast<float>(decay), static_cast<float>(beta),
-                                 static_cast<float>(absDelta), static_cast<float>(stepSize), reset);
+                                 param.numel(), decay, beta, absDelta, stepSize, reset);
                 param.unsafeGetTensorImpl()->bump_version();
                 continue;
             }
@@ -74,7 +78,7 @@ public:
             maximum.mul_(beta);
             auto candidate = trace.abs().mul_(absDelta);
             at::maximum_out(maximum, maximum, candidate);
-            param.addcdiv_(trace, maximum + 1e-8, stepSize);
+            param.addcdiv_(trace, maximum + 1e-8f, stepSize);
             if (reset) {
                 trace.zero_();
             }
@@ -85,12 +89,13 @@ private:
     std::vector<Tensor> params;
     std::vector<Tensor> traces;
     std::vector<Tensor> maxima;
-    double lr;
-    double decay;
-    double beta;
+    double lr; // Match the reference's round-once conversion of lr * delta.
+    float decay;
+    float beta;
 };
 
 inline Tensor DenseHidden(const Tensor& x, const std::vector<Tensor>& params) {
+    CheckFloat32(x);
     auto first = at::linear(x, params[0], params[1]);
     auto firstActivation = at::leaky_relu(at::layer_norm(first, {first.size(-1)}));
     auto second = at::linear(firstActivation, params[2], params[3]);

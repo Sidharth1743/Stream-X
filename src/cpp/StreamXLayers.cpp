@@ -16,11 +16,7 @@
 //   - every weight matrix is re-initialized by sparse_init, so layers start
 //     zero-filled here and never initialize randomly.
 //
-// Precision decision (project-wide): all core math runs in double (float64).
-// The Atari reference scripts already run under torch.float64; the
-// classic-control and MinAtar reference scripts use torch.float32 but are
-// algorithmically identical, so float64 gives machine-precision parity
-// everywhere.
+// The native core stores tensors and computes updates in float32.
 //
 // Gradient semantics mirror autograd: parameter gradients ACCUMULATE across
 // Backward() calls (reset with ZeroGrad(), like optimizer.zero_grad());
@@ -62,12 +58,12 @@ int64_t NumelOf(const std::vector<int64_t>& shape);
 class Tensor
 {
 public:
-    std::vector<double> values;
+    std::vector<float> values;
     std::vector<int64_t> shape;
 
     Tensor();
     explicit Tensor(std::vector<int64_t> shapeInit); // zero-filled
-    Tensor(std::vector<double> valuesInit, std::vector<int64_t> shapeInit);
+    Tensor(std::vector<float> valuesInit, std::vector<int64_t> shapeInit);
 
     int64_t Numel() const;
     void Zero();                                   // keep shape, fill with zeros
@@ -86,18 +82,17 @@ class Linear
     bool packed = false;
     void PackWeights();
     size_t WeightIndex(int64_t row, int64_t column) const;
-    void ForwardPacked(const double* input, double* output) const;
-    void BackwardInput(const Tensor& gradOutput);
+    void ForwardPacked(const float* input, float* output) const;
 
 public:
     Linear(int64_t inFeaturesInit, int64_t outFeaturesInit);
 
-    void SetWeight(const std::vector<double>& weightInit); // {out_features * in_features}
-    void SetBias(const std::vector<double>& biasInit);     // {out_features}
-    std::vector<double> Weight() const;
-    std::vector<double> Bias() const;
-    std::vector<double> WeightGrad() const;
-    std::vector<double> BiasGrad() const;
+    void SetWeight(const std::vector<float>& weightInit); // {out_features * in_features}
+    void SetBias(const std::vector<float>& biasInit);     // {out_features}
+    std::vector<float> Weight() const;
+    std::vector<float> Bias() const;
+    std::vector<float> WeightGrad() const;
+    std::vector<float> BiasGrad() const;
 
     void ZeroGrad();
     void Forward(const Tensor& inputInit);
@@ -134,12 +129,12 @@ class Conv2d
 public:
     Conv2d(int64_t inChannelsInit, int64_t outChannelsInit, int64_t kernelSizeInit, int64_t strideInit);
 
-    void SetWeight(const std::vector<double>& weightInit);
-    void SetBias(const std::vector<double>& biasInit);
-    std::vector<double> Weight() const;
-    std::vector<double> Bias() const;
-    std::vector<double> WeightGrad() const;
-    std::vector<double> BiasGrad() const;
+    void SetWeight(const std::vector<float>& weightInit);
+    void SetBias(const std::vector<float>& biasInit);
+    std::vector<float> Weight() const;
+    std::vector<float> Bias() const;
+    std::vector<float> WeightGrad() const;
+    std::vector<float> BiasGrad() const;
 
     void ZeroGrad();
     void Forward(const Tensor& inputInit);
@@ -178,7 +173,7 @@ class LayerNorm
     friend class StreamSARSA;
 
 public:
-    explicit LayerNorm(double epsInit = 1e-5);
+    explicit LayerNorm(float epsInit = 1e-5f);
 
     void ZeroGrad(); // no parameters; provided for a uniform layer interface
     void Forward(const Tensor& inputInit);
@@ -187,9 +182,9 @@ public:
     Tensor InputGrad() const;
 
 private:
-    double eps;
-    double mean;
-    double rstd;
+    float eps;
+    float mean;
+    float rstd;
     Tensor input;
     Tensor output;
     Tensor inputGrad;
@@ -203,7 +198,7 @@ class LeakyReLU
     friend class StreamSARSA;
 
 public:
-    explicit LeakyReLU(double negativeSlopeInit = 0.01);
+    explicit LeakyReLU(float negativeSlopeInit = 0.01f);
 
     void ZeroGrad();
     void Forward(const Tensor& inputInit);
@@ -212,7 +207,7 @@ public:
     Tensor InputGrad() const;
 
 private:
-    double negativeSlope;
+    float negativeSlope;
     Tensor input;
     Tensor output;
     Tensor inputGrad;
@@ -224,7 +219,7 @@ private:
 class Softplus
 {
 public:
-    explicit Softplus(double betaInit = 1.0, double thresholdInit = 20.0);
+    explicit Softplus(float betaInit = 1.0f, float thresholdInit = 20.0f);
 
     void ZeroGrad();
     void Forward(const Tensor& inputInit);
@@ -233,8 +228,8 @@ public:
     Tensor InputGrad() const;
 
 private:
-    double beta;
-    double threshold;
+    float beta;
+    float threshold;
     Tensor input;
     Tensor output;
     Tensor inputGrad;
@@ -295,10 +290,10 @@ Tensor::Tensor()
 Tensor::Tensor(std::vector<int64_t> shapeInit)
     : shape(std::move(shapeInit))
 {
-    this->values.assign(static_cast<size_t>(NumelOf(this->shape)), 0.0);
+    this->values.assign(static_cast<size_t>(NumelOf(this->shape)), 0.0f);
 }
 
-Tensor::Tensor(std::vector<double> valuesInit, std::vector<int64_t> shapeInit)
+Tensor::Tensor(std::vector<float> valuesInit, std::vector<int64_t> shapeInit)
     : values(std::move(valuesInit)), shape(std::move(shapeInit))
 {
     if (static_cast<int64_t>(this->values.size()) != NumelOf(this->shape))
@@ -314,13 +309,13 @@ int64_t Tensor::Numel() const
 
 void Tensor::Zero()
 {
-    std::fill(this->values.begin(), this->values.end(), 0.0);
+    std::fill(this->values.begin(), this->values.end(), 0.0f);
 }
 
 void Tensor::Resize(std::vector<int64_t> shapeInit)
 {
     this->shape = std::move(shapeInit);
-    this->values.assign(static_cast<size_t>(NumelOf(this->shape)), 0.0);
+    this->values.assign(static_cast<size_t>(NumelOf(this->shape)), 0.0f);
 }
 
 // ---------------------------------------------------------------- Linear --
@@ -353,47 +348,41 @@ size_t Linear::WeightIndex(int64_t row, int64_t column) const
 void Linear::PackWeights()
 {
 #if defined(__AVX2__)
-    if (this->packed || this->outFeatures % packedRows != 0 || this->inFeatures % 4 != 0)
+    if (this->packed || this->outFeatures % packedRows != 0 || this->inFeatures % 8 != 0)
     {
         return;
     }
-    const std::vector<double> rowMajor = this->weight.values;
+    const std::vector<float> rowMajor = this->weight.values;
     this->packed = true;
     this->SetWeight(rowMajor);
 #endif
 }
 
 #if defined(__AVX2__)
-void Linear::ForwardPacked(const double* inputValues, double* outputValues) const
+void Linear::ForwardPacked(const float* inputValues, float* outputValues) const
 {
-    const double* weights = this->weight.values.data();
-    const double* biases = this->bias.values.data();
+    const float* weights = this->weight.values.data();
+    const float* biases = this->bias.values.data();
     for (int64_t row = 0; row < this->outFeatures; row += packedRows)
     {
-        __m256d sum0 = _mm256_loadu_pd(biases + row);
-        __m256d sum1 = _mm256_loadu_pd(biases + row + 4);
-        __m256d sum2 = _mm256_loadu_pd(biases + row + 8);
-        __m256d sum3 = _mm256_loadu_pd(biases + row + 12);
+        __m256 sum0 = _mm256_loadu_ps(biases + row);
+        __m256 sum1 = _mm256_loadu_ps(biases + row + 8);
         // Each lane is a separate output. Add its terms in input-column order.
         for (int64_t column = 0; column < this->inFeatures; ++column)
         {
-            const __m256d x = _mm256_set1_pd(inputValues[column]);
-            sum0 = _mm256_add_pd(sum0, _mm256_mul_pd(_mm256_loadu_pd(weights), x));
-            sum1 = _mm256_add_pd(sum1, _mm256_mul_pd(_mm256_loadu_pd(weights + 4), x));
-            sum2 = _mm256_add_pd(sum2, _mm256_mul_pd(_mm256_loadu_pd(weights + 8), x));
-            sum3 = _mm256_add_pd(sum3, _mm256_mul_pd(_mm256_loadu_pd(weights + 12), x));
+            const __m256 x = _mm256_set1_ps(inputValues[column]);
+            sum0 = _mm256_add_ps(sum0, _mm256_mul_ps(_mm256_loadu_ps(weights), x));
+            sum1 = _mm256_add_ps(sum1, _mm256_mul_ps(_mm256_loadu_ps(weights + 8), x));
             weights += packedRows;
         }
-        _mm256_storeu_pd(outputValues + row, sum0);
-        _mm256_storeu_pd(outputValues + row + 4, sum1);
-        _mm256_storeu_pd(outputValues + row + 8, sum2);
-        _mm256_storeu_pd(outputValues + row + 12, sum3);
+        _mm256_storeu_ps(outputValues + row, sum0);
+        _mm256_storeu_ps(outputValues + row + 8, sum1);
     }
 }
 
 #endif
 
-void Linear::SetWeight(const std::vector<double>& weightInit)
+void Linear::SetWeight(const std::vector<float>& weightInit)
 {
     if (static_cast<int64_t>(weightInit.size()) != NumelOf(this->weight.shape))
     {
@@ -414,7 +403,7 @@ void Linear::SetWeight(const std::vector<double>& weightInit)
     }
 }
 
-void Linear::SetBias(const std::vector<double>& biasInit)
+void Linear::SetBias(const std::vector<float>& biasInit)
 {
     if (static_cast<int64_t>(biasInit.size()) != NumelOf(this->bias.shape))
     {
@@ -423,13 +412,13 @@ void Linear::SetBias(const std::vector<double>& biasInit)
     this->bias.values = biasInit;
 }
 
-std::vector<double> Linear::Weight() const
+std::vector<float> Linear::Weight() const
 {
     if (!this->packed)
     {
         return this->weight.values;
     }
-    std::vector<double> rowMajor(this->weight.values.size());
+    std::vector<float> rowMajor(this->weight.values.size());
     for (int64_t row = 0; row < this->outFeatures; ++row)
     {
         for (int64_t column = 0; column < this->inFeatures; ++column)
@@ -441,17 +430,17 @@ std::vector<double> Linear::Weight() const
     return rowMajor;
 }
 
-std::vector<double> Linear::Bias() const
+std::vector<float> Linear::Bias() const
 {
     return this->bias.values;
 }
 
-std::vector<double> Linear::WeightGrad() const
+std::vector<float> Linear::WeightGrad() const
 {
     return this->weightGrad.values;
 }
 
-std::vector<double> Linear::BiasGrad() const
+std::vector<float> Linear::BiasGrad() const
 {
     return this->biasGrad.values;
 }
@@ -474,10 +463,10 @@ void Linear::Forward(const Tensor& inputInit)
         this->output.Resize({this->outFeatures});
     }
 
-    const double* x = this->input.values.data();
-    const double* w = this->weight.values.data();
-    const double* b = this->bias.values.data();
-    double* y = this->output.values.data();
+    const float* x = this->input.values.data();
+    const float* w = this->weight.values.data();
+    const float* b = this->bias.values.data();
+    float* y = this->output.values.data();
 #if defined(__AVX2__)
     if (this->packed)
     {
@@ -487,8 +476,8 @@ void Linear::Forward(const Tensor& inputInit)
 #endif
     for (int64_t o = 0; o < this->outFeatures; o++)
     {
-        double acc = b[o];
-        const double* wRow = w + static_cast<size_t>(o * this->inFeatures);
+        float acc = b[o];
+        const float* wRow = w + static_cast<size_t>(o * this->inFeatures);
         for (int64_t i = 0; i < this->inFeatures; i++)
         {
             acc += wRow[i] * x[i];
@@ -516,12 +505,12 @@ void Linear::Backward(const Tensor& gradOutput)
         this->inputGrad.Zero();
     }
 
-    const double* dy = gradOutput.values.data();
-    const double* x = this->input.values.data();
-    const double* w = this->weight.values.data();
-    double* dw = this->weightGrad.values.data();
-    double* db = this->biasGrad.values.data();
-    double* dx = this->inputGrad.values.data();
+    const float* dy = gradOutput.values.data();
+    const float* x = this->input.values.data();
+    const float* w = this->weight.values.data();
+    float* dw = this->weightGrad.values.data();
+    float* db = this->biasGrad.values.data();
+    float* dx = this->inputGrad.values.data();
 
     if (this->packed)
     {
@@ -532,7 +521,7 @@ void Linear::Backward(const Tensor& gradOutput)
         for (int64_t o = 0; o < this->outFeatures; o++)
         {
             db[o] += dy[o];
-            const double dyo = dy[o];
+            const float dyo = dy[o];
             for (int64_t i = 0; i < this->inFeatures; i++)
             {
                 dw[static_cast<size_t>(o * this->inFeatures + i)] += dyo * x[i];
@@ -546,61 +535,12 @@ void Linear::Backward(const Tensor& gradOutput)
     {
         db[o] += dy[o];
         const size_t wOffset = static_cast<size_t>(o * this->inFeatures);
-        const double dyo = dy[o];
+        const float dyo = dy[o];
         for (int64_t i = 0; i < this->inFeatures; i++)
         {
             dw[wOffset + static_cast<size_t>(i)] += dyo * x[i];
             dx[i] += w[wOffset + static_cast<size_t>(i)] * dyo;
         }
-    }
-}
-
-void Linear::BackwardInput(const Tensor& gradOutput)
-{
-    this->inputGrad.Resize({this->inFeatures});
-    const double* dy = gradOutput.values.data();
-    const double* weights = this->weight.values.data();
-    double* dx = this->inputGrad.values.data();
-#if defined(__AVX2__)
-    if (this->packed)
-    {
-        for (int64_t row = 0; row < this->outFeatures; row += packedRows)
-        {
-            for (int64_t column = 0; column < this->inFeatures; column += 4)
-            {
-                __m256d grad = _mm256_loadu_pd(dx + column);
-                for (int64_t lane = 0; lane < packedRows; lane += 4)
-                {
-                    const __m256d outputGrad = _mm256_loadu_pd(dy + row + lane);
-                    const double* w = weights + column * packedRows + lane;
-                    const __m256d p0 = _mm256_mul_pd(outputGrad, _mm256_loadu_pd(w));
-                    const __m256d p1 = _mm256_mul_pd(outputGrad, _mm256_loadu_pd(w + packedRows));
-                    const __m256d p2 = _mm256_mul_pd(outputGrad, _mm256_loadu_pd(w + 2 * packedRows));
-                    const __m256d p3 = _mm256_mul_pd(outputGrad, _mm256_loadu_pd(w + 3 * packedRows));
-                    // Lay out adjacent input gradients and accumulate in output-row order.
-                    const __m256d lo01 = _mm256_unpacklo_pd(p0, p1);
-                    const __m256d hi01 = _mm256_unpackhi_pd(p0, p1);
-                    const __m256d lo23 = _mm256_unpacklo_pd(p2, p3);
-                    const __m256d hi23 = _mm256_unpackhi_pd(p2, p3);
-                    grad = _mm256_add_pd(grad, _mm256_permute2f128_pd(lo01, lo23, 0x20));
-                    grad = _mm256_add_pd(grad, _mm256_permute2f128_pd(hi01, hi23, 0x20));
-                    grad = _mm256_add_pd(grad, _mm256_permute2f128_pd(lo01, lo23, 0x31));
-                    grad = _mm256_add_pd(grad, _mm256_permute2f128_pd(hi01, hi23, 0x31));
-                }
-                _mm256_storeu_pd(dx + column, grad);
-            }
-            weights += this->inFeatures * packedRows;
-        }
-        return;
-    }
-#endif
-    for (int64_t row = 0; row < this->outFeatures; ++row)
-    {
-        for (int64_t column = 0; column < this->inFeatures; ++column)
-        {
-            dx[column] += weights[column] * dy[row];
-        }
-        weights += this->inFeatures;
     }
 }
 
@@ -654,7 +594,7 @@ Conv2d::Conv2d(int64_t inChannelsInit, int64_t outChannelsInit, int64_t kernelSi
     this->biasGrad.Resize({this->outChannels});
 }
 
-void Conv2d::SetWeight(const std::vector<double>& weightInit)
+void Conv2d::SetWeight(const std::vector<float>& weightInit)
 {
     if (static_cast<int64_t>(weightInit.size()) != NumelOf(this->weight.shape))
     {
@@ -663,7 +603,7 @@ void Conv2d::SetWeight(const std::vector<double>& weightInit)
     this->weight.values = weightInit;
 }
 
-void Conv2d::SetBias(const std::vector<double>& biasInit)
+void Conv2d::SetBias(const std::vector<float>& biasInit)
 {
     if (static_cast<int64_t>(biasInit.size()) != NumelOf(this->bias.shape))
     {
@@ -672,22 +612,22 @@ void Conv2d::SetBias(const std::vector<double>& biasInit)
     this->bias.values = biasInit;
 }
 
-std::vector<double> Conv2d::Weight() const
+std::vector<float> Conv2d::Weight() const
 {
     return this->weight.values;
 }
 
-std::vector<double> Conv2d::Bias() const
+std::vector<float> Conv2d::Bias() const
 {
     return this->bias.values;
 }
 
-std::vector<double> Conv2d::WeightGrad() const
+std::vector<float> Conv2d::WeightGrad() const
 {
     return this->weightGrad.values;
 }
 
-std::vector<double> Conv2d::BiasGrad() const
+std::vector<float> Conv2d::BiasGrad() const
 {
     return this->biasGrad.values;
 }
@@ -715,17 +655,17 @@ void Conv2d::Forward(const Tensor& inputInit)
     const int64_t outW = (inW - this->kernelSize) / this->stride + 1;
     this->output.Resize({this->outChannels, outH, outW});
 
-    const double* x = this->input.values.data();
-    const double* w = this->weight.values.data();
-    const double* b = this->bias.values.data();
-    double* y = this->output.values.data();
+    const float* x = this->input.values.data();
+    const float* w = this->weight.values.data();
+    const float* b = this->bias.values.data();
+    float* y = this->output.values.data();
     for (int64_t co = 0; co < this->outChannels; co++)
     {
         for (int64_t i = 0; i < outH; i++)
         {
             for (int64_t j = 0; j < outW; j++)
             {
-                double acc = b[co];
+                float acc = b[co];
                 for (int64_t ci = 0; ci < this->inChannels; ci++)
                 {
                     for (int64_t u = 0; u < this->kernelSize; u++)
@@ -762,12 +702,12 @@ void Conv2d::Backward(const Tensor& gradOutput)
     const int64_t outW = this->output.shape[2];
     this->inputGrad.Resize(this->input.shape);
 
-    const double* dy = gradOutput.values.data();
-    const double* x = this->input.values.data();
-    const double* w = this->weight.values.data();
-    double* dw = this->weightGrad.values.data();
-    double* db = this->biasGrad.values.data();
-    double* dx = this->inputGrad.values.data();
+    const float* dy = gradOutput.values.data();
+    const float* x = this->input.values.data();
+    const float* w = this->weight.values.data();
+    float* dw = this->weightGrad.values.data();
+    float* db = this->biasGrad.values.data();
+    float* dx = this->inputGrad.values.data();
 
     for (int64_t co = 0; co < this->outChannels; co++)
     {
@@ -775,7 +715,7 @@ void Conv2d::Backward(const Tensor& gradOutput)
         {
             for (int64_t j = 0; j < outW; j++)
             {
-                const double g = dy[static_cast<size_t>((co * outH + i) * outW + j)];
+                const float g = dy[static_cast<size_t>((co * outH + i) * outW + j)];
                 db[co] += g;
                 for (int64_t ci = 0; ci < this->inChannels; ci++)
                 {
@@ -834,10 +774,10 @@ std::vector<int64_t> Conv2d::WeightShape() const
 
 // ------------------------------------------------------------- LayerNorm --
 
-LayerNorm::LayerNorm(double epsInit)
-    : eps(epsInit), mean(0.0), rstd(1.0)
+LayerNorm::LayerNorm(float epsInit)
+    : eps(epsInit), mean(0.0f), rstd(1.0f)
 {
-    if (this->eps < 0.0)
+    if (this->eps < 0.0f)
     {
         throw std::invalid_argument("LayerNorm: eps must be non-negative");
     }
@@ -860,22 +800,22 @@ void LayerNorm::Forward(const Tensor& inputInit)
     this->output.shape = this->input.shape;
     this->output.values.resize(static_cast<size_t>(n));
 
-    double sum = 0.0;
+    float sum = 0.0f;
     for (int64_t i = 0; i < n; i++)
     {
         sum += this->input.values[static_cast<size_t>(i)];
     }
-    this->mean = sum / static_cast<double>(n);
-    double m2 = 0.0;
+    this->mean = sum / static_cast<float>(n);
+    float m2 = 0.0f;
     for (int64_t i = 0; i < n; i++)
     {
-        const double diff = this->input.values[static_cast<size_t>(i)] - this->mean;
+        const float diff = this->input.values[static_cast<size_t>(i)] - this->mean;
         m2 += diff * diff;
     }
-    const double var = m2 / static_cast<double>(n); // biased, like torch
-    this->rstd = 1.0 / std::sqrt(var + this->eps);
+    const float var = m2 / static_cast<float>(n); // biased, like torch
+    this->rstd = 1.0f / std::sqrt(var + this->eps);
 
-    double* y = this->output.values.data();
+    float* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
     {
         y[i] = (this->input.values[static_cast<size_t>(i)] - this->mean) * this->rstd;
@@ -896,26 +836,26 @@ void LayerNorm::Backward(const Tensor& gradOutput)
     this->inputGrad.shape = this->input.shape;
     this->inputGrad.values.resize(static_cast<size_t>(n));
 
-    const double* x = this->input.values.data();
-    const double* dy = gradOutput.values.data();
-    double* dx = this->inputGrad.values.data();
+    const float* x = this->input.values.data();
+    const float* dy = gradOutput.values.data();
+    float* dx = this->inputGrad.values.data();
 
     // Reductions of dy and dy * xhat.
-    double sumDy = 0.0;
-    double sumDyXhat = 0.0;
+    float sumDy = 0.0f;
+    float sumDyXhat = 0.0f;
     for (int64_t i = 0; i < n; i++)
     {
-        const double xhat = (x[i] - this->mean) * this->rstd;
+        const float xhat = (x[i] - this->mean) * this->rstd;
         sumDy += dy[i];
         sumDyXhat += dy[i] * xhat;
     }
-    const double meanDy = sumDy / static_cast<double>(n);
-    const double meanDyXhat = sumDyXhat / static_cast<double>(n);
+    const float meanDy = sumDy / static_cast<float>(n);
+    const float meanDyXhat = sumDyXhat / static_cast<float>(n);
 
     // dx_i = rstd * (dy_i - mean(dy) - xhat_i * mean(dy * xhat))
     for (int64_t i = 0; i < n; i++)
     {
-        const double xhat = (x[i] - this->mean) * this->rstd;
+        const float xhat = (x[i] - this->mean) * this->rstd;
         dx[i] = (dy[i] - meanDy - xhat * meanDyXhat) * this->rstd;
     }
 }
@@ -932,7 +872,7 @@ Tensor LayerNorm::InputGrad() const
 
 // ------------------------------------------------------------- LeakyReLU --
 
-LeakyReLU::LeakyReLU(double negativeSlopeInit)
+LeakyReLU::LeakyReLU(float negativeSlopeInit)
     : negativeSlope(negativeSlopeInit)
 {
 }
@@ -947,11 +887,11 @@ void LeakyReLU::Forward(const Tensor& inputInit)
     const int64_t n = this->input.Numel();
     this->output.shape = this->input.shape;
     this->output.values.resize(static_cast<size_t>(n));
-    const double* x = this->input.values.data();
-    double* y = this->output.values.data();
+    const float* x = this->input.values.data();
+    float* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        y[i] = x[i] > 0.0 ? x[i] : this->negativeSlope * x[i];
+        y[i] = x[i] > 0.0f ? x[i] : this->negativeSlope * x[i];
     }
 }
 
@@ -964,12 +904,12 @@ void LeakyReLU::Backward(const Tensor& gradOutput)
     const int64_t n = this->input.Numel();
     this->inputGrad.shape = this->input.shape;
     this->inputGrad.values.resize(static_cast<size_t>(n));
-    const double* x = this->input.values.data();
-    const double* dy = gradOutput.values.data();
-    double* dx = this->inputGrad.values.data();
+    const float* x = this->input.values.data();
+    const float* dy = gradOutput.values.data();
+    float* dx = this->inputGrad.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        dx[i] = x[i] > 0.0 ? dy[i] : this->negativeSlope * dy[i];
+        dx[i] = x[i] > 0.0f ? dy[i] : this->negativeSlope * dy[i];
     }
 }
 
@@ -985,7 +925,7 @@ Tensor LeakyReLU::InputGrad() const
 
 // -------------------------------------------------------------- Softplus --
 
-Softplus::Softplus(double betaInit, double thresholdInit)
+Softplus::Softplus(float betaInit, float thresholdInit)
     : beta(betaInit), threshold(thresholdInit)
 {
 }
@@ -999,11 +939,11 @@ void Softplus::Forward(const Tensor& inputInit)
     this->input = inputInit;
     this->output.Resize(this->input.shape);
     const int64_t n = this->input.Numel();
-    const double* x = this->input.values.data();
-    double* y = this->output.values.data();
+    const float* x = this->input.values.data();
+    float* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        const double t = this->beta * x[i];
+        const float t = this->beta * x[i];
         if (t > this->threshold)
         {
             y[i] = x[i]; // linear branch, exactly like ATen
@@ -1023,20 +963,20 @@ void Softplus::Backward(const Tensor& gradOutput)
     }
     const int64_t n = this->input.Numel();
     this->inputGrad.Resize(this->input.shape);
-    const double* x = this->input.values.data();
-    const double* dy = gradOutput.values.data();
-    double* dx = this->inputGrad.values.data();
+    const float* x = this->input.values.data();
+    const float* dy = gradOutput.values.data();
+    float* dx = this->inputGrad.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        const double t = this->beta * x[i];
+        const float t = this->beta * x[i];
         if (t > this->threshold)
         {
             dx[i] = dy[i];
         }
         else
         {
-            const double expT = std::exp(t);
-            dx[i] = dy[i] * expT / (expT + 1.0);
+            const float expT = std::exp(t);
+            dx[i] = dy[i] * expT / (expT + 1.0f);
         }
     }
 }
@@ -1066,8 +1006,8 @@ void Tanh::Forward(const Tensor& inputInit)
     this->input = inputInit;
     this->output.Resize(this->input.shape);
     const int64_t n = this->input.Numel();
-    const double* x = this->input.values.data();
-    double* y = this->output.values.data();
+    const float* x = this->input.values.data();
+    float* y = this->output.values.data();
     for (int64_t i = 0; i < n; i++)
     {
         y[i] = std::tanh(x[i]);
@@ -1082,12 +1022,12 @@ void Tanh::Backward(const Tensor& gradOutput)
     }
     const int64_t n = this->input.Numel();
     this->inputGrad.Resize(this->input.shape);
-    const double* dy = gradOutput.values.data();
-    const double* y = this->output.values.data();
-    double* dx = this->inputGrad.values.data();
+    const float* dy = gradOutput.values.data();
+    const float* y = this->output.values.data();
+    float* dx = this->inputGrad.values.data();
     for (int64_t i = 0; i < n; i++)
     {
-        dx[i] = dy[i] * (1.0 - y[i] * y[i]);
+        dx[i] = dy[i] * (1.0f - y[i] * y[i]);
     }
 }
 

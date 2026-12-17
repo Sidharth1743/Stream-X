@@ -30,7 +30,7 @@
 //
 // Returns the per-layer sparsity, ordered [linears..., convs...].
 //
-// Precision: double (float64); see StreamXLayers.cpp.
+// Precision: float (float32); see StreamXLayers.cpp.
 //
 
 #include <cstdint>
@@ -46,10 +46,10 @@
 namespace streamx
 {
 
-std::vector<double> SparseInit(std::vector<Linear*> linears, std::vector<Conv2d*> convs,
-                               double targetSparsity, const std::string& initType = "uniform",
+std::vector<float> SparseInit(std::vector<Linear*> linears, std::vector<Conv2d*> convs,
+                               float targetSparsity, const std::string& initType = "uniform",
                                std::optional<uint64_t> seed = std::nullopt,
-                               double minDensity = 0.0, double maxDensity = 1.0,
+                               float minDensity = 0.0f, float maxDensity = 1.0f,
                                int64_t minActive = 0);
 
 namespace
@@ -65,10 +65,10 @@ struct LayerInfo
 
 // Re-initialize every row and zero ceil(sparsity * row_width) random
 // positions per row, exactly like _apply_row_sparsity in the reference.
-void ApplyRowSparsity(Tensor* weight, double layerSparsity, const std::string& initType, std::mt19937_64& rng,
+void ApplyRowSparsity(Tensor* weight, float layerSparsity, const std::string& initType, std::mt19937_64& rng,
                       int64_t minActive)
 {
-    if (!(layerSparsity >= 0.0 && layerSparsity < 1.0))
+    if (!(layerSparsity >= 0.0f && layerSparsity < 1.0f))
     {
         throw std::invalid_argument("layer_sparsity must be in [0,1)");
     }
@@ -89,19 +89,19 @@ void ApplyRowSparsity(Tensor* weight, double layerSparsity, const std::string& i
         throw std::invalid_argument("Only 2D (Linear) and 4D (Conv2d) tensors are supported");
     }
 
-    const double scale = std::sqrt(1.0 / static_cast<double>(rowWidth));
+    const float scale = std::sqrt(1.0f / static_cast<float>(rowWidth));
     if (initType == "uniform")
     {
-        std::uniform_real_distribution<double> dist(-scale, scale);
-        for (double& v : weight->values)
+        std::uniform_real_distribution<float> dist(-scale, scale);
+        for (float& v : weight->values)
         {
             v = dist(rng);
         }
     }
     else if (initType == "normal")
     {
-        std::normal_distribution<double> dist(0.0, scale);
-        for (double& v : weight->values)
+        std::normal_distribution<float> dist(0.0f, scale);
+        for (float& v : weight->values)
         {
             v = dist(rng);
         }
@@ -111,7 +111,7 @@ void ApplyRowSparsity(Tensor* weight, double layerSparsity, const std::string& i
         throw std::invalid_argument("Unknown initialization type");
     }
 
-    int64_t numZeros = static_cast<int64_t>(std::ceil(layerSparsity * static_cast<double>(rowWidth)));
+    int64_t numZeros = static_cast<int64_t>(std::ceil(layerSparsity * static_cast<float>(rowWidth)));
     if (minActive > 0)
     {
         numZeros = std::min(numZeros, std::max<int64_t>(0, rowWidth - minActive));
@@ -124,21 +124,21 @@ void ApplyRowSparsity(Tensor* weight, double layerSparsity, const std::string& i
     {
         std::iota(perm.begin(), perm.end(), 0);
         std::shuffle(perm.begin(), perm.end(), rng);
-        double* row = weight->values.data() + static_cast<size_t>(r * rowWidth);
+        float* row = weight->values.data() + static_cast<size_t>(r * rowWidth);
         for (int64_t z = 0; z < numZeros; z++)
         {
-            row[perm[static_cast<size_t>(z)]] = 0.0;
+            row[perm[static_cast<size_t>(z)]] = 0.0f;
         }
     }
 }
 } // namespace
 
-std::vector<double> SparseInit(std::vector<Linear*> linears, std::vector<Conv2d*> convs,
-                               double targetSparsity, const std::string& initType,
+std::vector<float> SparseInit(std::vector<Linear*> linears, std::vector<Conv2d*> convs,
+                               float targetSparsity, const std::string& initType,
                                std::optional<uint64_t> seed,
-                               double minDensity, double maxDensity, int64_t minActive)
+                               float minDensity, float maxDensity, int64_t minActive)
 {
-    if (!(targetSparsity >= 0.0 && targetSparsity < 1.0))
+    if (!(targetSparsity >= 0.0f && targetSparsity < 1.0f))
     {
         throw std::invalid_argument("target_sparsity must be in [0,1)");
     }
@@ -164,17 +164,17 @@ std::vector<double> SparseInit(std::vector<Linear*> linears, std::vector<Conv2d*
 
     const int64_t totalCount = std::accumulate(infos.begin(), infos.end(), static_cast<int64_t>(0),
                                                [](int64_t acc, const LayerInfo& info) { return acc + info.paramCount; });
-    const double targetNonzeros = (1.0 - targetSparsity) * static_cast<double>(totalCount);
+    const float targetNonzeros = (1.0f - targetSparsity) * static_cast<float>(totalCount);
 
     // ERK allocation: iteratively promote layers to fully dense.
     const size_t n = infos.size();
     std::vector<char> isDense(n, 0);
     size_t remaining = n;
-    double epsilon = 0.0;
+    float epsilon = 0.0f;
     while (remaining > 0)
     {
         int64_t nonzerosDense = 0;
-        double sumFans = 0.0;
+        float sumFans = 0.0f;
         for (size_t i = 0; i < n; i++)
         {
             if (isDense[i])
@@ -183,17 +183,17 @@ std::vector<double> SparseInit(std::vector<Linear*> linears, std::vector<Conv2d*
             }
             else
             {
-                sumFans += static_cast<double>(infos[i].fanIn + infos[i].fanOut);
+                sumFans += static_cast<float>(infos[i].fanIn + infos[i].fanOut);
             }
         }
-        epsilon = (targetNonzeros - static_cast<double>(nonzerosDense)) / std::max(sumFans, 1e-12);
+        epsilon = (targetNonzeros - static_cast<float>(nonzerosDense)) / std::max(sumFans, 1e-12f);
         bool markedAny = false;
         for (size_t i = 0; i < n; i++)
         {
             if (!isDense[i]
-                && epsilon * static_cast<double>(infos[i].fanIn + infos[i].fanOut)
-                       / static_cast<double>(infos[i].paramCount)
-                   >= 1.0)
+                && epsilon * static_cast<float>(infos[i].fanIn + infos[i].fanOut)
+                       / static_cast<float>(infos[i].paramCount)
+                   >= 1.0f)
             {
                 isDense[i] = 1;
                 remaining--;
@@ -208,22 +208,22 @@ std::vector<double> SparseInit(std::vector<Linear*> linears, std::vector<Conv2d*
 
     std::mt19937_64 rng(seed.has_value() ? *seed : std::random_device{}());
 
-    std::vector<double> sparsities;
+    std::vector<float> sparsities;
     sparsities.reserve(n);
     for (size_t i = 0; i < n; i++)
     {
-        double density;
+        float density;
         if (isDense[i])
         {
-            density = 1.0;
+            density = 1.0f;
         }
         else
         {
-            density = epsilon * static_cast<double>(infos[i].fanIn + infos[i].fanOut)
-                      / static_cast<double>(infos[i].paramCount);
+            density = epsilon * static_cast<float>(infos[i].fanIn + infos[i].fanOut)
+                      / static_cast<float>(infos[i].paramCount);
         }
-        density = std::max(minDensity, std::min(density, std::min(maxDensity, 1.0)));
-        const double sparsity = 1.0 - density;
+        density = std::max(minDensity, std::min(density, std::min(maxDensity, 1.0f)));
+        const float sparsity = 1.0f - density;
         sparsities.push_back(sparsity);
 
         ApplyRowSparsity(infos[i].weight, sparsity, initType, rng, minActive);

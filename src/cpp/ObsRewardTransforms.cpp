@@ -30,7 +30,7 @@
 //   scaled = reward / sqrt(var + epsilon)     (RAW reward, not the trace)
 //   if terminated or truncated: trace = 0     (AFTER scaling; stats persist)
 //
-// Precision decision: the core runs in double (float64) project-wide; the
+// Precision decision: the core runs in float (float32) project-wide; the
 // reference runs these transforms in float32 numpy. Formulas are identical;
 // see StreamXLayers.cpp.
 //
@@ -64,7 +64,7 @@ class NormalizeObservation
 {
 public:
     // sharedAxis: -1 = none; otherwise the stack axis excluded from the stats.
-    NormalizeObservation(const std::vector<int64_t>& obsShapeInit, double epsilonInit = 1e-8,
+    NormalizeObservation(const std::vector<int64_t>& obsShapeInit, float epsilonInit = 1e-8f,
                          int64_t sharedAxisInit = -1);
 
     Tensor Normalize(const Tensor& obs);
@@ -72,32 +72,32 @@ public:
     Tensor Mean() const;
     Tensor Var() const;
     int64_t Count() const;
-    double Epsilon() const;
+    float Epsilon() const;
 
 private:
     std::vector<int64_t> obsShape;
     int64_t sharedAxis;
-    double epsilon;
+    float epsilon;
     SampleMeanStd stats;
 };
 
 class ScaleReward
 {
 public:
-    explicit ScaleReward(double gammaInit = 0.99, double epsilonInit = 1e-8);
+    explicit ScaleReward(float gammaInit = 0.99f, float epsilonInit = 1e-8f);
 
-    double Scale(double reward, bool terminated = false, bool truncated = false);
+    float Scale(float reward, bool terminated = false, bool truncated = false);
 
-    double RewardTrace() const;
-    double Var() const;
-    double Mean() const;
+    float RewardTrace() const;
+    float Var() const;
+    float Mean() const;
     int64_t Count() const;
 
 private:
     SampleMeanStd stats; // scalar stats, shape {}
-    double rewardTrace;
-    double gamma;
-    double epsilon;
+    float rewardTrace;
+    float gamma;
+    float epsilon;
 };
 
 namespace
@@ -134,8 +134,8 @@ SampleMeanStd::SampleMeanStd(const std::vector<int64_t>& shapeInit)
 {
     // Reference seeds: mean zeros, var ones, p ones (p is rewritten to zeros
     // by the count==0 branch of the first Update before any use).
-    this->var.values.assign(this->var.values.size(), 1.0);
-    this->p.values.assign(this->p.values.size(), 1.0);
+    this->var.values.assign(this->var.values.size(), 1.0f);
+    this->p.values.assign(this->p.values.size(), 1.0f);
 }
 
 void SampleMeanStd::Update(const Tensor& x)
@@ -153,11 +153,11 @@ void SampleMeanStd::Update(const Tensor& x)
     const int64_t n = this->mean.Numel();
     for (int64_t i = 0; i < n; i++)
     {
-        const double meanOld = this->mean.values[static_cast<size_t>(i)];
-        const double xi = x.values[static_cast<size_t>(i)];
-        const double newMean = meanOld + (xi - meanOld) / static_cast<double>(newCount);
-        const double pNew = this->p.values[static_cast<size_t>(i)] + (xi - meanOld) * (xi - newMean);
-        const double newVar = newCount < 2 ? 1.0 : pNew / static_cast<double>(newCount - 1);
+        const float meanOld = this->mean.values[static_cast<size_t>(i)];
+        const float xi = x.values[static_cast<size_t>(i)];
+        const float newMean = meanOld + (xi - meanOld) / static_cast<float>(newCount);
+        const float pNew = this->p.values[static_cast<size_t>(i)] + (xi - meanOld) * (xi - newMean);
+        const float newVar = newCount < 2 ? 1.0f : pNew / static_cast<float>(newCount - 1);
         this->mean.values[static_cast<size_t>(i)] = newMean;
         this->p.values[static_cast<size_t>(i)] = pNew;
         this->var.values[static_cast<size_t>(i)] = newVar;
@@ -182,7 +182,7 @@ int64_t SampleMeanStd::Count() const
 
 // ------------------------------------------------------ NormalizeObservation --
 
-NormalizeObservation::NormalizeObservation(const std::vector<int64_t>& obsShapeInit, double epsilonInit,
+NormalizeObservation::NormalizeObservation(const std::vector<int64_t>& obsShapeInit, float epsilonInit,
                                            int64_t sharedAxisInit)
     : obsShape(obsShapeInit), sharedAxis(sharedAxisInit), epsilon(epsilonInit),
       stats(sharedAxisInit < 0 ? obsShapeInit
@@ -203,7 +203,7 @@ NormalizeObservation::NormalizeObservation(const std::vector<int64_t>& obsShapeI
           return statsShape;
       }())
 {
-    if (this->epsilon < 0.0)
+    if (this->epsilon < 0.0f)
     {
         throw std::invalid_argument("NormalizeObservation: epsilon must be non-negative");
     }
@@ -225,8 +225,8 @@ Tensor NormalizeObservation::Normalize(const Tensor& obs)
     {
         // One stat per observation element.
         this->stats.Update(obs);
-        const std::vector<double>& mean = this->stats.Mean().values;
-        const std::vector<double>& var = this->stats.Var().values;
+        const std::vector<float>& mean = this->stats.Mean().values;
+        const std::vector<float>& var = this->stats.Var().values;
         for (int64_t i = 0; i < out.Numel(); i++)
         {
             out.values[static_cast<size_t>(i)] =
@@ -265,8 +265,8 @@ Tensor NormalizeObservation::Normalize(const Tensor& obs)
         this->stats.Update(frame);
     }
 
-    const std::vector<double>& mean = this->stats.Mean().values;
-    const std::vector<double>& var = this->stats.Var().values;
+    const std::vector<float>& mean = this->stats.Mean().values;
+    const std::vector<float>& var = this->stats.Var().values;
     for (int64_t oi = 0; oi < out.Numel(); oi++)
     {
         const std::vector<int64_t> obsMulti = UnravelIndex(oi, this->obsShape);
@@ -302,42 +302,42 @@ int64_t NormalizeObservation::Count() const
     return this->stats.Count();
 }
 
-double NormalizeObservation::Epsilon() const
+float NormalizeObservation::Epsilon() const
 {
     return this->epsilon;
 }
 
 // ---------------------------------------------------------------- ScaleReward --
 
-ScaleReward::ScaleReward(double gammaInit, double epsilonInit)
-    : stats({}), rewardTrace(0.0), gamma(gammaInit), epsilon(epsilonInit)
+ScaleReward::ScaleReward(float gammaInit, float epsilonInit)
+    : stats({}), rewardTrace(0.0f), gamma(gammaInit), epsilon(epsilonInit)
 {
 }
 
-double ScaleReward::Scale(double reward, bool terminated, bool truncated)
+float ScaleReward::Scale(float reward, bool terminated, bool truncated)
 {
     this->rewardTrace = this->rewardTrace * this->gamma + reward;
     Tensor traceTensor({this->rewardTrace}, {});
     this->stats.Update(traceTensor);
-    const double scaled = reward / std::sqrt(this->stats.Var().values[0] + this->epsilon);
+    const float scaled = reward / std::sqrt(this->stats.Var().values[0] + this->epsilon);
     if (terminated || truncated)
     {
-        this->rewardTrace = 0.0;
+        this->rewardTrace = 0.0f;
     }
     return scaled;
 }
 
-double ScaleReward::RewardTrace() const
+float ScaleReward::RewardTrace() const
 {
     return this->rewardTrace;
 }
 
-double ScaleReward::Var() const
+float ScaleReward::Var() const
 {
     return this->stats.Var().values[0];
 }
 
-double ScaleReward::Mean() const
+float ScaleReward::Mean() const
 {
     return this->stats.Mean().values[0];
 }

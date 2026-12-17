@@ -1,6 +1,6 @@
 from ._version import __version__
 # Import C++ bindings module built by pybind11_add_module (streamx_core).
-# The core runs in float64 (double) project-wide.
+# The core runs in float32 project-wide.
 from streamx_core import (
     core_version,
     Tensor, Linear, Conv2d, LayerNorm, LeakyReLU, Softplus, Tanh, Flatten,

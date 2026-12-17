@@ -13,7 +13,7 @@ namespace streamx
 
 namespace
 {
-int64_t SarsaArgmaxOf(const std::vector<double>& values)
+int64_t SarsaArgmaxOf(const std::vector<float>& values)
 {
     int64_t best = 0;
     for (int64_t i = 1; i < static_cast<int64_t>(values.size()); i++)
@@ -28,9 +28,9 @@ int64_t SarsaArgmaxOf(const std::vector<double>& values)
 } // namespace
 
 StreamSARSA::StreamSARSA(int64_t nObsInit, int64_t nActionsInit, int64_t hiddenSizeInit,
-                         double lrInit, double gammaInit, double lamdaInit, double betaInit,
-                         double epsilonTargetInit, double epsilonStartInit, double explorationFractionInit,
-                         int64_t totalStepsInit, double targetSparsityInit,
+                         float lrInit, float gammaInit, float lamdaInit, float betaInit,
+                         float epsilonTargetInit, float epsilonStartInit, float explorationFractionInit,
+                         int64_t totalStepsInit, float targetSparsityInit,
                          std::optional<uint64_t> seedInit)
     : nObs(nObsInit), nActions(nActionsInit), hiddenSize(hiddenSizeInit),
       gamma(gammaInit),
@@ -52,7 +52,7 @@ StreamSARSA::StreamSARSA(int64_t nObsInit, int64_t nActionsInit, int64_t hiddenS
     {
         throw std::invalid_argument("StreamSARSA: total_steps must be positive");
     }
-    if (this->explorationFraction < 0.0)
+    if (this->explorationFraction < 0.0f)
     {
         throw std::invalid_argument("StreamSARSA: exploration_fraction must be non-negative");
     }
@@ -72,7 +72,7 @@ const Tensor& StreamSARSA::Forward(const Tensor& s)
     const Tensor& input = this->lin1.input;
     // Compare representations to distinguish signed zeros and NaN payloads.
     if (this->forwardValid && input.shape == s.shape && input.values.size() == s.values.size()
-        && std::memcmp(input.values.data(), s.values.data(), s.values.size() * sizeof(double)) == 0)
+        && std::memcmp(input.values.data(), s.values.data(), s.values.size() * sizeof(float)) == 0)
     {
         return this->head.output;
     }
@@ -96,11 +96,11 @@ Tensor StreamSARSA::Q(const Tensor& s)
 int64_t StreamSARSA::SampleAction(const Tensor& s)
 {
     this->timeStep += 1;
-    const double duration = this->explorationFraction * static_cast<double>(this->totalSteps);
-    if (duration > 0.0)
+    const float duration = this->explorationFraction * static_cast<float>(this->totalSteps);
+    if (duration > 0.0f)
     {
-        const double slope = (this->epsilonTarget - this->epsilonStart) / duration;
-        this->epsilon = std::max(slope * static_cast<double>(this->timeStep) + this->epsilonStart,
+        const float slope = (this->epsilonTarget - this->epsilonStart) / duration;
+        this->epsilon = std::max(slope * static_cast<float>(this->timeStep) + this->epsilonStart,
                                  this->epsilonTarget);
     }
     else
@@ -108,7 +108,7 @@ int64_t StreamSARSA::SampleAction(const Tensor& s)
         this->epsilon = this->epsilonTarget;
     }
 
-    std::uniform_real_distribution<double> uniform(0.0, 1.0);
+    std::uniform_real_distribution<float> uniform(0.0f, 1.0f);
     if (uniform(this->rng) < this->epsilon)
     {
         // Pure random action; the reference computes no q-values here.
@@ -119,7 +119,7 @@ int64_t StreamSARSA::SampleAction(const Tensor& s)
     return SarsaArgmaxOf(qValues.values);
 }
 
-double StreamSARSA::UpdateParams(const Tensor& s, int64_t a, double r, const Tensor& sPrime, int64_t aPrime,
+float StreamSARSA::UpdateParams(const Tensor& s, int64_t a, float r, const Tensor& sPrime, int64_t aPrime,
                                  bool terminated, bool truncated)
 {
     if (a < 0 || a >= this->nActions)
@@ -131,7 +131,7 @@ double StreamSARSA::UpdateParams(const Tensor& s, int64_t a, double r, const Ten
         throw std::invalid_argument("StreamSARSA::UpdateParams: a_prime out of range");
     }
     const bool reset = terminated || truncated;
-    const double doneMask = terminated ? 0.0 : 1.0;
+    const float doneMask = terminated ? 0.0f : 1.0f;
 
     if (s.shape.size() != 1 || s.shape[0] != this->nObs)
     {
@@ -140,10 +140,10 @@ double StreamSARSA::UpdateParams(const Tensor& s, int64_t a, double r, const Ten
     // Run the successor first, then the predecessor last so its activations
     // are still live for backward.
     const Tensor& qSPrime = this->Forward(sPrime);
-    const double qSPrimeAPrime = qSPrime.values[static_cast<size_t>(aPrime)];
-    const double qSa = this->Forward(s).values[static_cast<size_t>(a)];
-    const double tdTarget = r + this->gamma * qSPrimeAPrime * doneMask;
-    const double delta = tdTarget - qSa;
+    const float qSPrimeAPrime = qSPrime.values[static_cast<size_t>(aPrime)];
+    const float qSa = this->Forward(s).values[static_cast<size_t>(a)];
+    const float tdTarget = r + this->gamma * qSPrimeAPrime * doneMask;
+    const float delta = tdTarget - qSa;
 
     this->lin1.ZeroGrad();
     this->head.ZeroGrad();
@@ -151,9 +151,9 @@ double StreamSARSA::UpdateParams(const Tensor& s, int64_t a, double r, const Ten
     {
         this->lin2.ZeroGrad();
     }
-    this->gradHead.values[static_cast<size_t>(a)] = 1.0;
+    this->gradHead.values[static_cast<size_t>(a)] = 1.0f;
     this->head.Backward(this->gradHead);
-    this->gradHead.values[static_cast<size_t>(a)] = 0.0;
+    this->gradHead.values[static_cast<size_t>(a)] = 0.0f;
     this->act2.Backward(this->head.inputGrad);
     this->ln2.Backward(this->act2.inputGrad);
     const Linear* updatedLayer = nullptr;
@@ -178,7 +178,7 @@ double StreamSARSA::UpdateParams(const Tensor& s, int64_t a, double r, const Ten
     return delta;
 }
 
-double StreamSARSA::Epsilon() const
+float StreamSARSA::Epsilon() const
 {
     return this->epsilon;
 }
@@ -193,9 +193,9 @@ int64_t StreamSARSA::NActions() const
     return this->nActions;
 }
 
-std::vector<double> StreamSARSA::FlatParams()
+std::vector<float> StreamSARSA::FlatParams()
 {
-    std::vector<double> flat;
+    std::vector<float> flat;
     for (const Linear* layer : {&this->lin1, &this->lin2, &this->head})
     {
         const auto weight = layer->Weight();
@@ -205,7 +205,7 @@ std::vector<double> StreamSARSA::FlatParams()
     return flat;
 }
 
-void StreamSARSA::SetFlatParams(const std::vector<double>& valuesInit)
+void StreamSARSA::SetFlatParams(const std::vector<float>& valuesInit)
 {
     this->forwardValid = false;
     size_t offset = 0;

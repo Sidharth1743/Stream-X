@@ -11,24 +11,24 @@ public:
              double lrPolicy, double lrValue, double gamma, double lambda, double beta);
 
     Tensor SampleAction(const Tensor& state) const;
-    double Update(const Tensor& state, const Tensor& action, const Tensor& reward,
-                  const Tensor& nextState, bool terminated, bool truncated, double entropyCoeff);
+    float Update(const Tensor& state, const Tensor& action, const Tensor& reward,
+                  const Tensor& nextState, bool terminated, bool truncated, float entropyCoeff);
 
 private:
     Tensor Value(const Tensor& state) const;
     Tensor CategoryProbabilities(const Tensor& hidden) const;
     Tensor CategoryObjective(const Tensor& hidden, const Tensor& action,
-                             double entropyCoeff, double sign) const;
+                             float entropyCoeff, float sign) const;
     std::pair<Tensor, Tensor> NormalParameters(const Tensor& hidden) const;
     Tensor NormalObjective(const Tensor& hidden, const Tensor& action,
-                           double entropyCoeff, double sign) const;
+                           float entropyCoeff, float sign) const;
 
     std::vector<Tensor> policy;
     std::vector<Tensor> critic;
     StreamingOptimizer policyOptimizer;
     StreamingOptimizer valueOptimizer;
     bool continuous;
-    double gamma;
+    float gamma;
 };
 
 } // namespace streamx::torch_backend
